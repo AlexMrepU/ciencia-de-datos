@@ -1,0 +1,1030 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clase MapReduce</title>
+<meta name="claude:search" content="Presentación web interactiva para una clase universitaria de dos horas sobre MapReduce en Ciencia de Datos. Se avanza por diapositivas con conceptos desde cero (clave-valor, map, shuffle, sort, reduce, mapper, reducer), teoría detallada (anatomía de un trabajo, dentro del map, shuffle y reduce, granularidad, rezagados, localidad, patrones de diseño, join), simulador de conteo de palabras paso a paso, partitioner, combiner, tolerancia a fallos, código Python, ejercicios de diseño y ticket de salida. Tiene temporizador, vista general y navegación por secciones, como un deck de diapositivas.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap">
+<style>
+/* VOICE  aula universitaria: clara, ordenada, con momentos de juego
+   IDEA   una sala de clasificación: los datos entran en fragmentos, se reparten por mesas y salen resumidos
+   PICTURE la tubería Map -> Shuffle -> Reduce en la portada y el simulador que la ejecuta con texto real
+   COLOUR tierra clara, tinta azul petróleo; Map azul mar, Shuffle magenta, Reduce marrón; cada fase conserva su color
+   TYPE   Overpass 800 para títulos, Overpass para texto, Overpass Mono solo para código
+   LAYOUT barra superior, diapositiva al centro (máx. 1180px), navegación por secciones abajo; todo se apila bajo 600px */
+:root{color-scheme:light dark;
+--bg:light-dark(#fbfbf2,#0d1c24);--pan:light-dark(#ffffff,#13262f);--sun:light-dark(#eef0e4,#0a161c);
+--ink:light-dark(#13242e,#e6f0f3);--soft:light-dark(#4a5b66,#a9bcc5);--faint:light-dark(#6e7d86,#7f949e);--line:light-dark(#d9ddd0,#24404c);
+--map:light-dark(#1a7fa0,#5fc0de);--map-s:light-dark(#d8eef5,#133846);
+--shu:light-dark(#c4106f,#f06aae);--shu-s:light-dark(#fbe0ee,#3a1529);
+--red:light-dark(#a8551b,#e39a5f);--red-s:light-dark(#f5e4d6,#3a2414);
+--ok:light-dark(#2d7a46,#74d197);--ok-s:light-dark(#dcefe2,#16301f);--bad:light-dark(#b3261e,#f08a7f);--bad-s:light-dark(#f7e0dd,#3a1d1a);
+--on:light-dark(#ffffff,#0d1c24);--sh:0 10px 28px light-dark(rgba(19,36,46,.12),rgba(0,0,0,.45))}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:17px/1.55 Overpass,'Segoe UI',system-ui,sans-serif;overflow:hidden;-webkit-font-smoothing:antialiased}
+h1,h2,h3,p,ul,ol{margin:0}ul,ol{padding-left:1.15em}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+code,pre,.mono{font-family:'Overpass Mono',ui-monospace,Menlo,monospace}
+:focus-visible{outline:3px solid var(--tp,var(--map));outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#app{height:100%;display:flex;flex-direction:column}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px max(16px,2vw);background:var(--pan);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px}
+.brand svg{width:32px;height:32px;flex:none}
+.brand b{display:block;font-weight:800;font-size:15px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brand span{display:block;font-size:13px;color:var(--faint);line-height:1.2}
+@media(max-width:600px){.tools{gap:4px}.ib{min-width:38px;padding:0 8px}.brand span,#tMini{display:none}.brand b{white-space:normal;font-size:14px}}
+.tools{display:flex;gap:6px}
+.ib{height:40px;min-width:40px;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:var(--pan);display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:14px;color:var(--soft)}
+.ib:hover{background:var(--sun);color:var(--ink)}
+.ib[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.ib svg{width:18px;height:18px}
+.stage{flex:1;overflow-y:auto;overflow-x:hidden;position:relative}
+.slide{min-height:100%;display:flex;flex-direction:column;justify-content:center;padding:clamp(20px,3.5vw,44px) max(16px,4vw)}
+.slide.wide{justify-content:flex-start}
+.inner{width:100%;max-width:1180px;margin:0 auto}
+.inner>*{animation:up .5s cubic-bezier(.2,.8,.2,1) backwards;animation-delay:calc(var(--i,0)*60ms)}
+@keyframes up{from{opacity:0;translate:0 14px}to{opacity:1;translate:0 0}}
+.kick{display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px;color:var(--tp);margin-bottom:8px}
+.kick i{width:12px;height:12px;border-radius:3px;background:var(--tp)}
+h1.t{font-weight:800;font-size:clamp(30px,1.4rem + 2vw,46px);line-height:1.06;letter-spacing:-.02em;text-wrap:balance;margin-bottom:10px}
+.lede{font-size:clamp(17px,1rem + .3vw,20px);color:var(--soft);max-width:66ch;margin-bottom:22px;text-wrap:pretty}
+.body{display:flex;flex-direction:column;gap:18px}
+.hl{color:var(--tp);font-weight:800}
+.src{font-size:13px;color:var(--faint)}
+.btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 18px;border-radius:999px;border:1px solid transparent;background:var(--tp,var(--ink));color:var(--on);font-weight:800;font-size:15px}
+.btn.gh{background:var(--pan);border-color:var(--line);color:var(--ink)}
+.btn:disabled{opacity:.4;cursor:default}
+.btn svg{width:16px;height:16px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.panel{background:var(--pan);border:1px solid var(--line);border-radius:16px;padding:18px 20px}
+.cards{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr))}
+.card{background:var(--pan);border:1px solid var(--line);border-radius:16px;padding:16px 18px;display:flex;flex-direction:column;gap:6px}
+.card h3{font-weight:800;font-size:19px;line-height:1.2}
+.card p,.card li{color:var(--soft);font-size:16px}
+.card .tg{font-size:14px;font-weight:600;color:var(--tp)}
+.xc{cursor:pointer;transition:translate .2s,box-shadow .2s,border-color .2s;border:2px solid var(--line);text-align:left}
+.xc:hover{translate:0 -3px;box-shadow:var(--sh)}
+.xc.on{border-color:var(--tp);box-shadow:var(--sh);background:color-mix(in srgb,var(--tp) 8%,var(--pan))}
+.det{display:flex;flex-direction:column;gap:10px;animation:up .35s}
+.det h3{font-weight:800;font-size:22px;color:var(--tp)}
+.dr{display:grid;grid-template-columns:150px minmax(0,1fr);gap:10px;font-size:16px}
+.dr b{font-size:14px;color:var(--faint);padding-top:2px}
+.dr span{color:var(--ink)}
+.dr ul{display:flex;flex-direction:column;gap:3px}
+@media(max-width:600px){.dr{grid-template-columns:1fr;gap:2px}}
+.hint{font-size:14px;font-weight:600;color:var(--tp);display:flex;align-items:center;gap:8px}
+.hint::before{content:'';width:9px;height:9px;border-radius:99px;background:var(--tp)}
+.disc{display:flex;flex-wrap:wrap;gap:14px 20px;align-items:center;justify-content:space-between;padding:16px 20px;border-radius:16px;background:color-mix(in srgb,var(--tp) 12%,var(--pan));border-left:6px solid var(--tp)}
+.disc small{display:block;font-weight:600;font-size:14px;color:var(--tp)}
+.disc p{font-weight:800;font-size:19px;line-height:1.3;text-wrap:balance}
+.disc>div{flex:1;min-width:230px}
+.call{display:flex;gap:12px;align-items:flex-start;padding:14px 18px;border-radius:14px;background:var(--pan);border:1px solid var(--line)}
+.call svg{width:22px;height:22px;flex:none;color:var(--tp);margin-top:2px}
+.call.warn svg{color:var(--bad)}
+.stmt{font-size:20px;font-weight:600;line-height:1.4;padding:18px 22px;border-radius:16px;background:color-mix(in srgb,var(--tp) 12%,var(--pan));border-left:6px solid var(--tp)}
+.nav{background:var(--pan);border-top:1px solid var(--line);padding:6px max(16px,2vw) 8px}
+.track{display:flex;margin-bottom:4px}
+.sn{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;background:none;border:0;padding:4px 0;position:relative;color:var(--faint)}
+.sn i{width:10px;height:10px;border-radius:99px;background:var(--line);position:relative;z-index:1;transition:scale .2s}
+.sn::before{content:'';position:absolute;top:9px;left:-50%;width:100%;height:2px;background:var(--line)}
+.sn:first-child::before{display:none}
+.sn span{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:95%}
+.sn.done i,.sn.act i,.sn.done::before,.sn.act::before{background:var(--sc)}
+.sn.act i{scale:1.5}.sn.act span{color:var(--sc);font-weight:800}.sn.done span{color:var(--soft)}
+@media(max-width:560px){.sn span{display:none}}
+.navr{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.nb{min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--pan);font-weight:800;font-size:14px;display:inline-flex;align-items:center;gap:6px}
+.nb:disabled{opacity:.35;pointer-events:none}
+.nb svg{width:16px;height:16px}
+.nm{text-align:center;font-size:13px;color:var(--soft);line-height:1.3}
+.nm b{color:var(--ink)}
+.ov{position:fixed;inset:0;z-index:50;background:color-mix(in srgb,var(--bg) 94%,transparent);backdrop-filter:blur(6px);overflow-y:auto;padding:24px max(16px,4vw)}
+.ov[hidden]{display:none}
+.ovh{display:flex;justify-content:space-between;align-items:center;max-width:1180px;margin:0 auto 16px}
+.ovh h2{font-weight:800;font-size:24px}
+.ovg{max-width:1180px;margin:0 auto;display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
+.ovc{text-align:left;background:var(--pan);border:1px solid var(--line);border-top:5px solid var(--sc);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:2px}
+.ovc.cur{box-shadow:0 0 0 2px var(--sc)}
+.ovc small{font-size:13px;color:var(--sc);font-weight:800}
+.ovc span{font-size:15px;font-weight:600;line-height:1.25}
+.tp{position:fixed;right:max(16px,2vw);bottom:96px;z-index:60;width:240px;background:var(--pan);border:1px solid var(--line);border-radius:16px;box-shadow:var(--sh);padding:14px}
+.tp[hidden]{display:none}
+.tpd{font-family:'Overpass Mono',monospace;font-size:40px;text-align:center;font-variant-numeric:tabular-nums;margin:4px 0 10px}
+.tpd.low{color:var(--bad)}
+.tpr{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-bottom:6px}
+.tpr button{min-height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--sun);font-size:14px}
+.tpr button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+</style>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-l" viewBox="0 0 24 24"><path d="M15 5 8 12l7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="i-r" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="i-c" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></g></symbol>
+<symbol id="i-g" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></g></symbol>
+<symbol id="i-f" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+<symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4V5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></g></symbol>
+<symbol id="i-warn" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3 2 20h20L12 3Z"/><path d="M12 10v4M12 17v.5" stroke-linecap="round"/></g></symbol>
+</defs></svg>
+
+<div id="app">
+  <header class="top">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--ink)"/><rect x="5" y="7" width="6" height="18" rx="2" fill="var(--map)"/><path d="M11 10 C16 10 16 22 21 22 M11 22 C16 22 16 10 21 10" stroke="var(--shu)" stroke-width="2.2" fill="none"/><rect x="21" y="7" width="6" height="18" rx="2" fill="var(--red)"/></svg>
+      <div><b>MapReduce: dividir, agrupar y combinar</b><span>Ciencia de Datos · clase teórica de 2 horas</span></div>
+    </div>
+    <div class="tools">
+      <button class="ib" id="bTimer" aria-pressed="false" title="Temporizador (T)"><svg><use href="#i-c"/></svg><span id="tMini">05:00</span></button>
+      <button class="ib" id="bOv" title="Vista general (O)" aria-label="Vista general"><svg><use href="#i-g"/></svg></button>
+      <button class="ib" id="bFs" title="Pantalla completa (F)" aria-label="Pantalla completa"><svg><use href="#i-f"/></svg></button>
+    </div>
+  </header>
+  <main class="stage" id="stage"><div class="slide" id="slide"></div></main>
+  <footer class="nav">
+    <div class="track" id="track"></div>
+    <div class="navr">
+      <button class="nb" id="bPrev"><svg><use href="#i-l"/></svg>Anterior</button>
+      <div class="nm"><b>Ing. Alex Mora. Mg.</b><br><span id="cnt">01 / 21</span></div>
+      <button class="nb" id="bNext">Siguiente<svg><use href="#i-r"/></svg></button>
+    </div>
+  </footer>
+</div>
+
+<div class="ov" id="ov" hidden>
+  <div class="ovh"><h2>Recorrido de la clase</h2><button class="ib" id="bOvX" aria-label="Cerrar"><svg><use href="#i-x"/></svg></button></div>
+  <div class="ovg" id="ovg"></div>
+</div>
+
+<div class="tp" id="tp" hidden>
+  <div class="tpd" id="tpd">05:00</div>
+  <div class="tpr"><button data-min="1">1 min</button><button data-min="5">5</button><button data-min="10">10</button><button data-min="15">15</button><button data-min="20">20</button></div>
+  <div class="tpr"><button class="pri" id="tStart">Iniciar</button><button id="tReset">Reiniciar</button></div>
+</div>
+
+<style>
+/* portada */
+.cover{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:clamp(20px,4vw,56px);align-items:center}
+.cover h1{font-weight:800;font-size:clamp(40px,2rem + 3.6vw,76px);line-height:1;letter-spacing:-.03em;margin-bottom:14px}
+.cover h1 em{font-style:normal;display:block;font-size:.42em;letter-spacing:-.01em;color:var(--soft);font-weight:600;margin-top:10px;line-height:1.2}
+.pills{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 22px}
+.pill{font-size:14px;padding:6px 12px;border-radius:999px;background:var(--sun);color:var(--soft);font-weight:600}
+.pipe{width:100%;height:auto;overflow:visible}
+.pipe text{font-family:Overpass,sans-serif;font-weight:800;font-size:15px;fill:var(--ink)}
+.pipe .lab{font-size:13px;fill:var(--faint);font-weight:600}
+@media(max-width:820px){.cover{grid-template-columns:1fr}.cover .pic{order:-1;max-width:560px}}
+/* agenda */
+.tl{display:flex;gap:3px;border-radius:12px;overflow:hidden}
+.tls{background:var(--tc);color:var(--on);padding:8px 8px;display:flex;flex-direction:column;opacity:.55;transition:opacity .25s;min-height:58px}
+.tls.on{opacity:1}
+.tls.pz{background:var(--sun);color:var(--faint)}
+.tls b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tls span{font-size:13px}
+.tla{display:flex;justify-content:space-between;font-size:13px;color:var(--faint);margin-top:-12px}
+/* calculadora */
+.calc{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:18px;align-items:stretch}
+.ctl{display:flex;flex-direction:column;gap:16px}
+.ctl label{display:flex;justify-content:space-between;gap:10px;font-weight:600;font-size:16px;margin-bottom:6px}
+.ctl label output{font-family:'Overpass Mono',monospace;color:var(--tp);white-space:nowrap}
+input[type=range]{width:100%;accent-color:var(--tp);height:28px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--pan);font-weight:600;font-size:15px}
+.seg button.on{background:var(--tp);color:var(--on);border-color:var(--tp)}
+.res{display:grid;gap:12px;grid-template-rows:1fr 1fr}
+.rb{border-radius:16px;padding:16px 20px;display:flex;flex-direction:column;justify-content:center;gap:4px}
+.rb.one{background:var(--red-s)}.rb.many{background:var(--map-s)}
+.rb small{font-size:15px;color:var(--soft);font-weight:600}
+.rb b{font-size:clamp(34px,1.6rem + 2.4vw,58px);font-weight:800;line-height:1;letter-spacing:-.02em;white-space:nowrap}
+.rb.one b{color:var(--red)}.rb.many b{color:var(--map)}
+.rb span{font-size:14px;color:var(--soft)}
+@media(max-width:760px){.calc{grid-template-columns:1fr}}
+</style>
+
+<style>
+/* actividad */
+.steps{display:flex;flex-direction:column;gap:8px}
+.st{display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;align-items:start;background:var(--pan);border:1px solid var(--line);border-radius:14px;padding:12px 14px;transition:opacity .35s}
+.st.hid{opacity:.15}
+.st .n{width:36px;height:36px;border-radius:99px;background:var(--tp);color:var(--on);display:flex;align-items:center;justify-content:center;font-weight:800}
+.st h3{font-weight:800;font-size:18px}
+.st p{color:var(--soft);font-size:16px}
+.two{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:18px;align-items:start}
+@media(max-width:820px){.two{grid-template-columns:1fr}}
+.ptab{border-radius:14px;overflow:hidden;border:1px solid var(--line)}
+.ptab div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:10px 14px;background:var(--pan);border-top:1px solid var(--line);font-size:16px}
+.ptab div:first-child{border-top:0;background:var(--sun);font-weight:800;font-size:14px}
+.ptab b{color:var(--c);white-space:nowrap}
+.frag{background:var(--pan);border:1px solid var(--line);border-left:6px solid var(--map);border-radius:12px;padding:14px 16px;font-size:17px}
+.frag b{display:block;font-size:14px;color:var(--map);margin-bottom:4px}
+/* tres fases */
+.phases{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.ph{border-radius:16px;padding:16px 18px;background:var(--pan);border:2px solid var(--line);display:flex;flex-direction:column;gap:6px;cursor:pointer;transition:translate .2s,box-shadow .2s;position:relative}
+.ph:not(:last-child)::after{content:'';position:absolute;right:-12px;top:50%;width:10px;height:10px;border-top:2px solid var(--faint);border-right:2px solid var(--faint);transform:translate(0,-50%) rotate(45deg)}
+.ph:hover{translate:0 -3px;box-shadow:var(--sh)}
+.ph.on{border-color:var(--pc);background:color-mix(in srgb,var(--pc) 10%,var(--pan));box-shadow:var(--sh)}
+.ph b{font-size:24px;font-weight:800;color:var(--pc)}
+.ph span{font-size:15px;color:var(--soft)}
+@media(max-width:700px){.phases{grid-template-columns:1fr}.ph::after{display:none}}
+/* chips clave-valor */
+.kv{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;font-size:14px;line-height:1.5;background:color-mix(in srgb,var(--kc) 14%,var(--pan));border:1px solid color-mix(in srgb,var(--kc) 45%,transparent);white-space:nowrap}
+.kv b{font-family:'Overpass Mono',monospace;color:var(--kc);font-weight:600}
+.r0{--kc:var(--red)}.r1{--kc:var(--shu)}.r2{--kc:var(--map)}.r3{--kc:var(--ok)}
+.flow{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1.3fr) auto minmax(0,1fr) auto minmax(0,.8fr);gap:10px;align-items:center}
+.fbox{background:var(--pan);border:2px solid var(--fc);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;height:100%}
+.fbox small{font-weight:800;font-size:14px;color:var(--fc)}
+.fbox code{font-size:14px;overflow-wrap:anywhere}
+.fbox .ks{display:flex;flex-wrap:wrap;gap:4px}
+.arr{color:var(--faint);font-weight:800;font-size:22px;justify-self:center}
+@media(max-width:900px){.flow{grid-template-columns:1fr}.arr{rotate:90deg}}
+.sig{display:grid;gap:10px}
+.sig div{background:var(--sun);border-radius:12px;padding:12px 16px;font-family:'Overpass Mono',monospace;font-size:16px;overflow-x:auto;white-space:nowrap}
+.sig b{color:var(--pc)}
+</style>
+
+<style>
+/* simulador */
+.simc{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:flex-end}
+.simc .f{display:flex;flex-direction:column;gap:4px;font-size:14px;font-weight:600;color:var(--soft)}
+.simc select{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--pan);padding:0 10px;font-size:16px}
+.tog{display:inline-flex;align-items:center;gap:8px;min-height:44px;font-size:15px;font-weight:600;cursor:pointer}
+.tog input{width:20px;height:20px;accent-color:var(--shu)}
+textarea{width:100%;min-height:72px;border-radius:12px;border:1px solid var(--line);background:var(--pan);padding:10px 12px;font-size:16px;resize:vertical}
+.lanes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.lane{border-radius:14px;background:var(--sun);padding:10px;display:flex;flex-direction:column;gap:8px;transition:opacity .3s}
+.lane.off{opacity:.3}
+.lane>h3{font-size:15px;font-weight:800;color:var(--lc);display:flex;justify-content:space-between;gap:6px}
+.lane>h3 span{color:var(--faint);font-weight:600}
+.lane.fresh .bx{animation:up .45s backwards}
+.bx{background:var(--pan);border-radius:10px;padding:8px 10px;border-top:4px solid var(--bc,var(--lc));display:flex;flex-direction:column;gap:5px}
+.bx small{font-size:13px;font-weight:800;color:var(--bc,var(--lc))}
+.bx p{font-size:14px;color:var(--soft);line-height:1.45}
+.ks{display:flex;flex-wrap:wrap;gap:4px}
+.gl{display:flex;flex-direction:column;gap:3px;font-size:14px}
+.gl div{display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}
+.gl code{font-size:13px;color:var(--soft);overflow-wrap:anywhere}
+.rr{display:grid;grid-template-columns:minmax(0,5.5em) minmax(0,1fr) auto;gap:6px;align-items:center;font-size:14px}
+.rr i{display:block;height:10px;border-radius:99px;background:var(--bc)}
+.rr b{font-family:'Overpass Mono',monospace;font-size:13px}
+.stats{display:flex;flex-wrap:wrap;gap:8px}
+.stat{background:var(--pan);border:1px solid var(--line);border-radius:12px;padding:8px 12px;font-size:14px;color:var(--soft)}
+.stat b{display:block;font-size:22px;color:var(--ink);font-weight:800;line-height:1.1}
+.stepbar{display:flex;gap:6px;flex-wrap:wrap}
+.stepbar span{padding:6px 12px;border-radius:999px;font-size:14px;font-weight:800;background:var(--sun);color:var(--faint)}
+.stepbar span.on{background:var(--sc2);color:var(--on)}
+@media(max-width:860px){.lanes{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.lanes{grid-template-columns:1fr}}
+/* barras */
+.bars{display:flex;flex-direction:column;gap:10px}
+.br{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr) 4.5em;gap:12px;align-items:center;font-size:16px}
+.br .tr{height:34px;background:var(--sun);border-radius:8px;overflow:hidden}
+.br .tr i{display:block;height:100%;background:var(--bc);border-radius:8px;transition:width .5s}
+.br b{font-family:'Overpass Mono',monospace;text-align:right;white-space:nowrap}
+@media(max-width:560px){.br{grid-template-columns:minmax(0,1fr) 4em}.br .tr{grid-column:1/-1;order:3}}
+/* partitioner */
+.hashw{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-family:'Overpass Mono',monospace;font-size:16px}
+.hashw .lt{display:flex;flex-direction:column;align-items:center;background:var(--pan);border:1px solid var(--line);border-radius:10px;padding:6px 10px;min-width:46px}
+.hashw .lt b{font-family:Overpass,sans-serif;font-size:22px;font-weight:800}
+.hashw .lt span{font-size:13px;color:var(--faint)}
+.hashw .op{color:var(--faint)}
+.hres{font-size:clamp(22px,1rem + 1.4vw,32px);font-weight:800}
+.inp{min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--pan);padding:0 14px;font-size:18px;width:min(260px,100%)}
+</style>
+
+<style>
+/* fallos */
+.clu{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.nd{border-radius:14px;border:2px solid var(--line);background:var(--pan);padding:10px;display:flex;flex-direction:column;gap:6px;cursor:pointer;text-align:left;min-height:150px;transition:border-color .2s,opacity .3s}
+.nd:hover{border-color:var(--bad)}
+.nd.dead{opacity:.45;cursor:default;background:var(--bad-s);border-color:var(--bad)}
+.nd h3{font-size:16px;font-weight:800;display:flex;justify-content:space-between;gap:6px}
+.nd h3 span{font-size:13px;color:var(--faint);font-weight:600}
+.nd.dead h3 span{color:var(--bad)}
+.tk{font-size:14px;padding:4px 8px;border-radius:8px;font-weight:600}
+.tk.d{background:var(--map);color:var(--on)}
+.tk.r{border:2px dashed var(--map);color:var(--map)}
+.tk.re{background:var(--shu);color:var(--on);animation:up .5s}
+.master{border-radius:14px;background:var(--ink);color:var(--bg);padding:10px 14px;font-weight:600;font-size:15px}
+.log{font-size:15px;color:var(--soft);min-height:3em}
+.leg{display:flex;flex-wrap:wrap;gap:8px;font-size:14px}
+@media(max-width:760px){.clu{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* código */
+.tabs{display:flex;flex-wrap:wrap;gap:6px}
+.tabs button{min-height:42px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--pan);font-weight:600;font-size:15px}
+.tabs button.on{background:var(--tp);color:var(--on);border-color:var(--tp)}
+.code{position:relative;border-radius:14px;background:#0f2029;color:#e4eef2;overflow:hidden}
+.code pre{margin:0;padding:16px 18px;overflow-x:auto;font-size:14.5px;line-height:1.6}
+.code .cp{position:absolute;top:8px;right:8px;min-height:36px;padding:0 12px;border-radius:8px;border:1px solid #31505e;background:#173442;color:#e4eef2;font-size:13px}
+.code .k{color:#ff8fc6}.code .c{color:#86a5b2}.code .s{color:#f2c27e}
+.out{border-radius:12px;background:var(--sun);padding:10px 14px;font-family:'Overpass Mono',monospace;font-size:14px;overflow-x:auto;white-space:pre}
+/* predecir y opción múltiple */
+.pl{display:flex;flex-direction:column;gap:10px}
+.pr{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;border:1px solid var(--line);border-radius:14px;padding:12px 16px;background:var(--pan)}
+.pr .q{flex:1;min-width:230px;font-size:17px}
+.pb{min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--sun);font-size:15px;font-weight:600}
+.pb.ok{background:var(--ok-s);color:var(--ok);border-color:var(--ok)}
+.pb.no{background:var(--bad-s);color:var(--bad);border-color:var(--bad)}
+.pb[disabled]{pointer-events:none}
+.note{display:none;flex-basis:100%;font-size:16px;color:var(--soft);padding-top:8px;border-top:1px dashed var(--line)}
+.pr.sh .note{display:block;animation:up .4s}
+.mc{display:flex;flex-direction:column;gap:6px}
+.mc .pb{text-align:left;border-radius:12px;padding:8px 14px;min-height:44px}
+/* problemas */
+.prob{display:flex;flex-direction:column;gap:8px}
+.prob .data{font-family:'Overpass Mono',monospace;font-size:13px;background:var(--sun);border-radius:8px;padding:6px 10px;overflow-x:auto;white-space:nowrap}
+.sol{display:none;flex-direction:column;gap:6px;border-top:1px dashed var(--line);padding-top:8px;font-size:15px}
+.sol.on{display:flex;animation:up .4s}
+.sol div{display:grid;grid-template-columns:5.2em minmax(0,1fr);gap:8px}
+.sol b{font-weight:800}
+.sol .m{color:var(--map)}.sol .r{color:var(--red)}.sol .cb{color:var(--shu)}
+.avg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.avg .rb{background:var(--sun)}
+.avg .rb.bad b{color:var(--bad)}.avg .rb.good b{color:var(--ok)}
+@media(max-width:760px){.avg{grid-template-columns:1fr}}
+/* limitaciones */
+.lane2{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.lane2 .j{padding:10px 14px;border-radius:10px;font-weight:800;font-size:15px;background:var(--jc);color:var(--on)}
+.lane2 .io{padding:8px 12px;border-radius:999px;font-size:14px;font-weight:600;border:2px dashed var(--jc);color:var(--jc)}
+.lane2 .a{color:var(--faint)}
+/* teoría */
+.chn{display:flex;flex-wrap:wrap;gap:8px}
+.chn .xc{flex:1 1 140px;border-radius:14px;padding:10px 12px;background:var(--pan);display:flex;flex-direction:column;gap:2px}
+.chn .xc b{font-size:13px;color:var(--tp)}
+.chn .xc span{font-weight:800;font-size:16px;line-height:1.25}
+.dr .where,.where{display:inline-block;color:var(--on);padding:2px 10px;border-radius:999px;font-size:13px;font-weight:800;color:var(--on);background:var(--wc)}
+.gantt{display:flex;flex-direction:column;gap:6px}
+.gr{display:grid;grid-template-columns:6em minmax(0,1fr);gap:8px;align-items:center;font-size:14px}
+.gt{position:relative;height:30px;background:var(--sun);border-radius:6px}
+.gt i{position:absolute;top:3px;bottom:3px;border-radius:5px;background:var(--bc,var(--map));display:flex;align-items:center;padding-left:6px;color:var(--on);font-size:12px;font-style:normal;font-weight:800;overflow:hidden;white-space:nowrap;border-right:2px solid var(--pan);transition:left .4s,width .4s}
+.gt .mk{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--bad)}
+.big{font-size:clamp(26px,1.2rem + 1.6vw,40px);font-weight:800;line-height:1.1}
+.racks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.rack{border-radius:14px;border:2px dashed var(--line);padding:10px;display:flex;flex-direction:column;gap:8px}
+.rack h3{font-size:15px;font-weight:800;color:var(--faint)}
+.node{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:48px;padding:8px 12px;border-radius:10px;border:2px solid var(--line);background:var(--pan);font-weight:600;text-align:left}
+.node .blk{font-size:13px;padding:2px 8px;border-radius:6px;background:var(--map);color:var(--on)}
+.node.on{border-color:var(--lv);box-shadow:0 0 0 3px color-mix(in srgb,var(--lv) 25%,transparent)}
+.lvl{font-size:clamp(22px,1rem + 1vw,30px);font-weight:800;color:var(--lv)}
+.tbl{border-radius:12px;overflow:hidden;border:1px solid var(--line);font-size:15px}
+.tbl div{display:grid;grid-template-columns:repeat(var(--c),minmax(0,1fr));gap:8px;padding:7px 12px;background:var(--pan);border-top:1px solid var(--line)}
+.tbl div:first-child{border-top:0;background:var(--sun);font-weight:800}
+.lanes.j3{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:860px){.lanes.j3{grid-template-columns:1fr}}
+@media(max-width:760px){.racks{grid-template-columns:1fr}}
+/* conceptos */
+.mrow{display:grid;grid-template-columns:minmax(0,9em) 2em minmax(0,1fr);gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line);animation:up .35s backwards;animation-delay:calc(var(--k,0)*90ms)}
+.mrow:first-child{border-top:0}
+.mrow .ar{color:var(--faint);font-weight:800;text-align:center}
+.grpw{display:flex;flex-wrap:wrap;gap:10px}
+.grp{background:var(--pan);border:2px solid var(--line);border-radius:12px;padding:8px 10px;display:flex;flex-direction:column;gap:6px;animation:up .4s backwards;animation-delay:calc(var(--k,0)*80ms)}
+.grp b{font-size:16px;font-weight:800}
+.m1{--kc:var(--map)}.m2{--kc:var(--shu)}.m3{--kc:var(--red)}
+.calc2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:stretch}
+@media(max-width:760px){.calc2{grid-template-columns:1fr}}
+.anal{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.anal .card{border-top:6px solid var(--pc)}
+.anal .card h3{color:var(--pc)}
+.anal .card p b{color:var(--ink)}
+@media(max-width:860px){.anal{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.anal{grid-template-columns:1fr}}
+</style>
+
+<script>
+{
+"use strict";
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>Array.from(r.querySelectorAll(s));
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ic=id=>`<svg width="18" height="18"><use href="#${id}"/></svg>`;
+const TP={ink:'--ink',map:'--map',shu:'--shu',red:'--red',ok:'--ok'};
+const disc=(lab,q,sec)=>`<div class="disc"><div><small>${lab}</small><p>${q}</p></div>${sec?`<button class="btn gh" data-timer="${sec}">${ic('i-c')}Iniciar ${Math.round(sec/60)} min</button>`:''}</div>`;
+const call=(t,warn)=>`<div class="call${warn?' warn':''}">${ic(warn?'i-warn':'i-info')}<p>${t}</p></div>`;
+const hint=t=>`<p class="hint">${t}</p>`;
+const det=(h,rows)=>`<div class="det"><h3>${h}</h3>${rows.filter(r=>r&&r[1]).map(r=>`<div class="dr"><b>${r[0]}</b><span>${Array.isArray(r[1])?'<ul>'+r[1].map(x=>`<li>${x}</li>`).join('')+'</ul>':r[1]}</span></div>`).join('')}</div>`;
+function explore(root,sel,pan,fn){const n=$$(sel,root);const show=i=>{n.forEach((x,j)=>{x.classList.toggle('on',i===j);x.setAttribute('aria-pressed',i===j)});fn(i,pan)};n.forEach((x,i)=>{x.tabIndex=0;x.setAttribute('role','button');x.addEventListener('click',()=>show(i));x.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();show(i)}})});show(0)}
+function predict(root){const rows=$$('.pr',root),sc=$('.psc',root);let ok=0,n=0;rows.forEach(r=>{$$('.pb',r).forEach(b=>b.addEventListener('click',()=>{if(r.dataset.done)return;r.dataset.done=1;$$('.pb',r).forEach(x=>x.disabled=true);const a=r.dataset.a;if(b.dataset.g===a){b.classList.add('ok');ok++}else{b.classList.add('no');$(`[data-g="${a}"]`,r).classList.add('ok')}n++;r.classList.add('sh');if(sc)sc.textContent=`${ok} de ${rows.length} acertadas · ${n} respondidas`}))})}
+
+/* ---------- motor MapReduce del simulador ---------- */
+const STOP=new Set(['el','la','los','las','y','de','es','un','una','por','para','con','que','en','pero','no','se','del','al','fue','muy','lo','le','su','me','mi']);
+const tok=(t,stop)=>(t.toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]).filter(w=>!stop||!STOP.has(w));
+const hsum=w=>Array.from(w).reduce((a,c)=>a+c.codePointAt(0),0);
+const part=(w,R)=>hsum(w)%R;
+function runMR(text,M,R,comb,stop){
+  const all=tok(text,false),frags=[];const per=Math.ceil(all.length/M)||1;
+  for(let i=0;i<M;i++)frags.push(all.slice(i*per,(i+1)*per));
+  const maps=frags.map(f=>{let p=f.filter(w=>!stop||!STOP.has(w)).map(w=>[w,1]);if(comb){const m=new Map();p.forEach(([w])=>m.set(w,(m.get(w)||0)+1));p=[...m]}return p});
+  const emitted=frags.reduce((a,f)=>a+f.filter(w=>!stop||!STOP.has(w)).length,0);
+  const groups=Array.from({length:R},()=>new Map());
+  maps.forEach(p=>p.forEach(([w,v])=>{const g=groups[part(w,R)];if(!g.has(w))g.set(w,[]);g.get(w).push(v)}));
+  const sorted=groups.map(g=>[...g].sort((a,b)=>a[0].localeCompare(b[0],'es')));
+  const red=sorted.map(g=>g.map(([w,vs])=>[w,vs.reduce((a,b)=>a+b,0)]));
+  const sent=maps.reduce((a,p)=>a+p.length,0);
+  return {frags,maps,sorted,red,emitted,sent,keys:sorted.reduce((a,g)=>a+g.length,0)};
+}
+const SAMPLE=`el café es bueno y el pan es bueno
+el servicio es lento pero el café es excelente
+pan caliente café caliente y servicio amable
+el pan es caro pero el café vale la pena`;
+
+const FRAGS=[
+'el café de la esquina es bueno y barato. el pan llega caliente cada mañana y el servicio es amable. volveré por el café y por el pan.',
+'el servicio fue lento pero el café estaba excelente. el pan dulce es caro para su tamaño. buen lugar para estudiar con calma.',
+'pedí café con leche y pan de yuca. el café llegó frío y el servicio no se disculpó. el pan sí estaba bueno.',
+'lugar pequeño pero amable. el café es fuerte y el pan es fresco. el precio es justo y el servicio es rápido.'];
+
+/* ---------- código de la demo ---------- */
+const CODE=[
+{t:'1 · map, filter y reduce de Python',c:String.raw`from functools import reduce
+
+numeros = [1, 2, 3, 4, 5, 6]
+
+cuadrados = list(map(lambda x: x ** 2, numeros))      # transforma cada elemento
+pares     = list(filter(lambda x: x % 2 == 0, cuadrados))  # se queda con algunos
+total     = reduce(lambda a, b: a + b, pares)          # combina todo en un valor
+
+print(cuadrados)
+print(pares)
+print(total)`,o:`[1, 4, 9, 16, 25, 36]
+[4, 16, 36]
+56`,n:'La idea viene de la programación funcional: map no depende del orden ni de otros elementos, por eso se puede repartir entre máquinas.'},
+{t:'2 · Las tres fases a mano',c:String.raw`import re
+from collections import defaultdict
+
+def mapper(fragmento):
+    # emite (palabra, 1) por cada palabra del fragmento
+    for palabra in re.findall(r"\w+", fragmento.lower()):
+        yield (palabra, 1)
+
+def shuffle(pares):
+    # agrupa los valores de cada clave y ordena por clave
+    grupos = defaultdict(list)
+    for clave, valor in pares:
+        grupos[clave].append(valor)
+    return dict(sorted(grupos.items()))
+
+def reducer(clave, valores):
+    return (clave, sum(valores))
+
+fragmentos = ["el café es bueno", "el pan es bueno", "el café es caro"]
+
+pares     = [p for f in fragmentos for p in mapper(f)]
+grupos    = shuffle(pares)
+resultado = [reducer(k, v) for k, v in grupos.items()]
+
+print(grupos)
+print(resultado)`,o:`{'bueno': [1, 1], 'café': [1, 1], 'caro': [1], 'el': [1, 1, 1], 'es': [1, 1, 1], 'pan': [1]}
+[('bueno', 2), ('café', 2), ('caro', 1), ('el', 3), ('es', 3), ('pan', 1)]`,n:'Pidan a los estudiantes que señalen qué línea corresponde a cada mesa de la actividad: mappers, traslado de papelitos y suma.'},
+{t:'3 · En paralelo con multiprocessing',c:String.raw`# contar_paralelo.py  (en Windows/Jupyter, ejecútenlo como script)
+import re, time
+from collections import Counter
+from multiprocessing import Pool
+
+def contar(fragmento):
+    # map + combiner: cada proceso devuelve sus conteos locales
+    return Counter(re.findall(r"\w+", fragmento.lower()))
+
+if __name__ == "__main__":
+    with open("resenas.txt", encoding="utf-8") as f:
+        lineas = f.read().splitlines()
+
+    n = 4
+    trozos = ["\n".join(lineas[i::n]) for i in range(n)]
+
+    t0 = time.perf_counter()
+    secuencial = contar("\n".join(lineas))
+    t1 = time.perf_counter()
+
+    with Pool(n) as pool:
+        parciales = pool.map(contar, trozos)       # fase map en 4 procesos
+    total = sum(parciales, Counter())              # fase reduce
+    t2 = time.perf_counter()
+
+    print(f"Secuencial: {t1 - t0:.3f} s | Paralelo: {t2 - t1:.3f} s")
+    print(total == secuencial)
+    print(total.most_common(5))`,o:`Secuencial: ... s | Paralelo: ... s     (los tiempos dependen del equipo)
+True
+[('el', ...), ('café', ...), ...]`,n:'Midan primero con un archivo pequeño y luego con uno grande (por ejemplo, el mismo texto repetido 200 000 veces). Con poco texto el paralelo pierde: crear procesos y mover datos cuesta más que contar.'}];
+function hlpy(src){return esc(src).replace(/(#[^\n]*)/g,'<span class="c">$1</span>').replace(/(&quot;[^\n]*?&quot;|&#39;[^\n]*?&#39;)/g,'<span class="s">$1</span>').replace(/\b(from|import|def|for|in|return|yield|with|as|if|print|lambda)\b(?![^<]*<\/span>)/g,'<span class="k">$1</span>')}
+
+/* ---------- secciones ---------- */
+const SECS=[{l:'Inicio',r:[0,3],t:'ink'},{l:'Conceptos',r:[4,9],t:'ok'},{l:'Actividad',r:[10,12],t:'red'},{l:'Teoría',r:[13,25],t:'map'},{l:'Código',r:[26,28],t:'shu'},{l:'Diseñar',r:[29,32],t:'red'},{l:'Cierre',r:[33,35],t:'ink'}];
+const secOf=i=>SECS.findIndex(s=>i>=s.r[0]&&i<=s.r[1]);
+const S=[];
+
+/* 0 · Portada */
+S.push({cover:true,title:'Portada',t:'ink',body:()=>{
+  const fy=[40,150,260],ry=[95,205];
+  let paths='';fy.forEach(a=>ry.forEach(b=>{paths+=`<path d="M318 ${a+35} C380 ${a+35} 360 ${b+35} 420 ${b+35}" stroke="var(--shu)" stroke-width="2.5" fill="none" opacity=".75"/>`}));
+  let dots='';fy.forEach((a,i)=>ry.forEach((b,j)=>{dots+=`<circle r="6" fill="var(--shu)"><animateMotion dur="${2.6+i*.4+j*.3}s" repeatCount="indefinite" begin="0s" path="M318 ${a+35} C380 ${a+35} 360 ${b+35} 420 ${b+35}"/></circle>`}));
+  return `<div class="cover"><div>
+    <div class="kick"><i></i>Ciencia de Datos · clase teórica</div>
+    <h1>MapReduce<em>Cómo procesar datos que no caben en una sola máquina</em></h1>
+    <p class="lede">Hoy lo van a vivir antes de definirlo: primero una actividad con papel, después el modelo formal, el código en Python y un problema de diseño.</p>
+    <div class="pills"><span class="pill">2 horas teóricas</span><span class="pill">Luego 3 horas de práctica</span><span class="pill">Ing. Alex Mora. Mg.</span></div>
+    <button class="btn" id="go">Comenzar ${ic('i-r')}</button>
+  </div><div class="pic">
+  <svg class="pipe" viewBox="0 0 640 340" role="img" aria-label="Tubería MapReduce: tres fragmentos de entrada pasan por tres tareas map, se cruzan en el shuffle hacia dos tareas reduce y forman un resultado.">
+    <text class="lab" x="70" y="22" text-anchor="middle">Entrada</text><text class="lab" x="268" y="22" text-anchor="middle">Map</text><text class="lab" x="370" y="22" text-anchor="middle">Shuffle</text><text class="lab" x="470" y="22" text-anchor="middle">Reduce</text><text class="lab" x="590" y="22" text-anchor="middle">Resultado</text>
+    ${paths}
+    ${fy.map((y,i)=>`<path d="M120 ${y+35} H218" stroke="var(--map)" stroke-width="2.5"/><rect x="20" y="${y}" width="100" height="70" rx="10" fill="var(--pan)" stroke="var(--line)" stroke-width="2"/><path d="M34 ${y+20}h70M34 ${y+35}h56M34 ${y+50}h64" stroke="var(--line)" stroke-width="6" stroke-linecap="round"/><rect x="218" y="${y}" width="100" height="70" rx="12" fill="var(--map)"/><text x="268" y="${y+40}" text-anchor="middle" fill="var(--on)" style="fill:var(--on)">map ${i+1}</text>`).join('')}
+    ${ry.map((y,i)=>`<rect x="420" y="${y}" width="100" height="70" rx="12" fill="var(--red)"/><text x="470" y="${y+40}" text-anchor="middle" style="fill:var(--on)">reduce ${i+1}</text><path d="M520 ${y+35} C545 ${y+35} 545 170 560 170" stroke="var(--red)" stroke-width="2.5" fill="none"/>`).join('')}
+    <rect x="560" y="110" width="66" height="120" rx="10" fill="var(--pan)" stroke="var(--red)" stroke-width="2"/>
+    ${[0,1,2,3,4].map(k=>`<rect x="572" y="${124+k*20}" width="${42-k*7}" height="10" rx="5" fill="var(--red)" opacity="${1-k*.14}"/>`).join('')}
+    ${dots}
+  </svg></div></div>`},
+  mount:r=>{$('#go',r).onclick=()=>go(1);if(RM)$$('animateMotion',r).forEach(a=>a.parentNode.remove())}});
+
+/* 1 · Agenda */
+const AG=[
+{n:'Gancho',m:10,t:'ink',s:2,d:'Calcular cuánto tarda una sola computadora en leer 2 TB, y por qué conviene usar muchas máquinas comunes en vez de una grande.',u:'Calculadora de escala y comparación vertical frente a horizontal.'},
+{n:'Conceptos',m:15,t:'ok',s:4,d:'Las palabras base desde cero: nodo, clúster, master, worker; par clave-valor; qué es map, shuffle, sort y reduce; qué son un mapper y un reducer. Cierra con una analogía y tres preguntas rápidas.',u:'Seis diapositivas con ejemplos que se pueden manipular.'},
+{n:'Actividad',m:15,t:'red',s:10,d:'MapReduce con papel, ya con el vocabulario: grupos mappers, reducers por letra inicial, un cronómetro y un mapper que se cae a mitad.',u:'4 fragmentos impresos, papelitos, temporizador.'},
+{n:'Teoría',m:30,t:'map',s:13,d:'Las tres fases en detalle, el contrato clave-valor, la anatomía de un trabajo, dentro del map, del shuffle y del reduce, combiner, partitioner, granularidad, fallos, rezagados, localidad y ecosistema.',u:'Simulador, diagramas interactivos y mini simulaciones.'},
+{n:'Pausa',m:5,t:'',s:26,d:'Descanso corto.',u:'Temporizador de 5 minutos.'},
+{n:'Demo en vivo',m:20,t:'shu',s:27,d:'Las fases escritas en Python y la misma lógica en paralelo con multiprocessing, midiendo tiempos.',u:'Jupyter o un script .py y un archivo de reseñas.'},
+{n:'Diseñar',m:15,t:'red',s:29,d:'Patrones de diseño, un join resuelto paso a paso y, en parejas, problemas con la trampa del promedio.',u:'Hoja de problemas.'},
+{n:'Cierre',m:10,t:'ink',s:33,d:'Límites de MapReduce, puente hacia Spark y ticket de salida de tres preguntas.',u:'Preguntas en pantalla.'}];
+S.push({t:'ink',kick:'La clase',title:'Dos horas: primero lo viven, después lo nombran',wide:true,lede:'Cada bloque teórico se apoya en algo que ya hicieron con las manos o vieron funcionar en pantalla.',
+body:()=>`<div class="tl" role="img" aria-label="Distribución de los 120 minutos">${AG.map(a=>`<span class="tls${a.t?'':' pz'}" style="flex:${a.m} 1 0;${a.t?`--tc:var(${TP[a.t]})`:''}" title="${a.n}: ${a.m} min">${a.m>=10?`<b>${a.n}</b>`:''}<span>${a.m} min</span></span>`).join('')}</div>
+<div class="tla"><span>0</span><span>120 minutos</span></div>
+<div class="cards">${AG.filter(a=>a.t).map(a=>`<div class="card xc" style="--tp:var(${TP[a.t]})"><span class="tg">${a.m} minutos</span><h3>${a.n}</h3></div>`).join('')}</div>
+${hint('Toca cada bloque para ver qué se hace')}<div class="panel" id="agD"></div>`,
+mount:r=>{const A=AG.filter(a=>a.t);explore(r,'.xc',$('#agD',r),(i,p)=>{const a=A[i];$$('.tls',r).forEach((e,j)=>e.classList.toggle('on',AG[j]===a));p.style.setProperty('--tp',`var(${TP[a.t]})`);p.innerHTML=det(a.n,[['Qué se hace',a.d],['Qué se usa',a.u],['Duración',a.m+' minutos']])+`<div><button class="btn gh" data-jump="${a.s}">Ir a ese momento ${ic('i-r')}</button></div>`;$('[data-jump]',p).onclick=()=>go(a.s)})}});
+
+/* 2 · Gancho */
+S.push({t:'red',kick:'El problema',title:'¿Cuánto tarda una laptop en leer 2 TB de reseñas?',wide:true,lede:'Antes de contar palabras hay que leer los datos. Muevan los controles: solo leer el disco ya toma horas.',
+body:()=>`<div class="calc"><div class="panel ctl">
+  <div><label>Tamaño de los datos</label><div class="seg" id="gSz">${[[100,'100 GB'],[1000,'1 TB'],[2000,'2 TB'],[10000,'10 TB']].map(x=>`<button data-v="${x[0]}"${x[0]===2000?' class="on"':''}>${x[1]}</button>`).join('')}</div></div>
+  <div><label for="gSp">Velocidad de lectura del disco <output id="gSpO"></output></label><input type="range" id="gSp" min="100" max="550" step="10" value="150"><p class="src">Disco duro mecánico: unos 100 a 200 MB/s. SSD SATA: unos 500 MB/s.</p></div>
+  <div><label for="gN">Máquinas trabajando a la vez <output id="gNO"></output></label><input type="range" id="gN" min="1" max="200" value="100"></div>
+</div><div class="res">
+  <div class="rb one"><small>Una sola máquina</small><b id="g1"></b><span id="g1s"></span></div>
+  <div class="rb many"><small id="gNl"></small><b id="gM"></b><span>Caso ideal: cada máquina lee su parte de su propio disco, sin contar la coordinación.</span></div>
+</div></div>
+${disc('Pregunta para el grupo','Además del tiempo, ¿qué otros problemas tiene una sola máquina con 2 TB?',120)}`,
+mount:r=>{let sz=2000;const sp=$('#gSp',r),n=$('#gN',r);const f=s=>{if(s<90)return Math.round(s)+' s';if(s<5400)return Math.round(s/60)+' min';return (s/3600).toFixed(1).replace('.',',')+' h'};
+const up=()=>{const s=sz*1000/+sp.value;$('#gSpO',r).textContent=sp.value+' MB/s';$('#gNO',r).textContent=n.value;$('#g1',r).textContent=f(s);$('#g1s',r).textContent=`${(sz*1000).toLocaleString('es')} MB ÷ ${sp.value} MB/s`;$('#gNl',r).textContent=`${n.value} máquinas en paralelo`;$('#gM',r).textContent=f(s/+n.value)};
+$$('#gSz button',r).forEach(b=>b.onclick=()=>{sz=+b.dataset.v;$$('#gSz button',r).forEach(x=>x.classList.toggle('on',x===b));up()});sp.oninput=up;n.oninput=up;up()}});
+
+/* 3 · Escalar */
+const ESC=[
+{n:'Escalar verticalmente',t:'Una máquina más grande',d:'Agregar más CPU, RAM y disco a un solo servidor.',p:['El precio crece más rápido que la capacidad: el doble de máquina cuesta mucho más del doble.','Tiene un techo físico: no se puede crecer sin límite.','Si esa máquina falla, se detiene todo el análisis.'],e:'Comprar un servidor con 2 TB de RAM para un único proceso.'},
+{n:'Escalar horizontalmente',t:'Muchas máquinas comunes',d:'Agregar nodos baratos (commodity hardware) a un clúster y repartir el trabajo entre ellos.',p:['La capacidad crece casi en proporción a los nodos agregados.','Los fallos se vuelven normales: con miles de discos, alguno falla cada día.','Aparecen problemas nuevos: coordinar, mover datos por la red y recuperarse de fallos.'],e:'100 nodos de 16 GB leen 2 TB en minutos, cada uno su parte.'}];
+const PRIN=[['Abstracción','El programador escribe solo dos funciones pequeñas (map y reduce, que veremos enseguida); no programa hilos, red ni sincronización.'],['Paralelismo automático','El sistema divide la entrada, reparte las tareas y junta los resultados.'],['Tolerancia a fallos','Se asume que las máquinas fallan; las tareas caídas se rehacen solas.'],['Llevar el cómputo a los datos','Viaja el programa (kilobytes) al nodo que guarda el bloque (megabytes), no al revés.']];
+S.push({t:'ink',kick:'El problema · cómo escalar',title:'Escalar hacia los lados: la apuesta de MapReduce',wide:true,lede:'Hay dos formas de procesar más datos: una máquina más grande o muchas máquinas comunes. MapReduce resuelve los problemas de la segunda.',
+body:()=>`<div class="cards">${ESC.map(e=>`<div class="card xc"><span class="tg">${e.t}</span><h3>${e.n}</h3></div>`).join('')}</div>${hint('Toca cada opción')}<div class="panel" id="esD"></div>
+<h3 style="font-weight:800;font-size:20px">Los cuatro principios que promete MapReduce</h3>
+<div class="cards">${PRIN.map(x=>`<div class="card"><h3>${x[0]}</h3><p>${x[1]}</p></div>`).join('')}</div>`,
+mount:r=>explore(r,'.xc',$('#esD',r),(i,p)=>{const e=ESC[i];p.innerHTML=det(e.n,[['Qué es',e.d],['Consecuencias',e.p],['Ejemplo',e.e]])})});
+
+/* ===== CONCEPTOS DESDE CERO ===== */
+const GLO=[
+{n:'Nodo',a:'Una computadora del grupo.',d:'Una máquina común, con su procesador, memoria y disco, conectada a las demás por red.',e:'Cada grupo de estudiantes con su mesa y su hoja.'},
+{n:'Clúster',a:'El conjunto de nodos que trabaja junto.',d:'Decenas o miles de nodos que se comportan como un solo sistema para resolver un problema grande.',e:'Todo el curso trabajando en el mismo conteo.'},
+{n:'Trabajo (job)',a:'El problema completo.',d:'Todo lo que hay que hacer: leer los datos, procesarlos y entregar el resultado. Se divide en muchas tareas.',e:'Contar todas las palabras de todas las reseñas.'},
+{n:'Tarea (task)',a:'Una porción del trabajo.',d:'Un pedazo del trabajo que un nodo puede hacer solo, sin hablar con los demás mientras lo hace.',e:'Procesar el fragmento 2.'},
+{n:'Master',a:'El coordinador.',d:'Un proceso que reparte las tareas, vigila quién terminó y reasigna si alguien falla. No procesa los datos.',e:'El docente.'},
+{n:'Worker',a:'El que hace el trabajo.',d:'Cada nodo que ejecuta las tareas que el master le asigna.',e:'Cada grupo de estudiantes.'}];
+S.push({t:'ok',kick:'Conceptos · vocabulario',title:'Seis palabras antes de empezar',wide:true,lede:'Todo lo que sigue usa estas palabras. Toquen cada una: la definición viene con su equivalente en la actividad que harán después.',
+body:()=>`<div class="cards">${GLO.map(g=>`<div class="card xc"><span class="tg">${g.a}</span><h3>${g.n}</h3></div>`).join('')}</div>${hint('Toca cada palabra')}<div class="panel" id="glD"></div>`,
+mount:r=>explore(r,'.xc',$('#glD',r),(i,p)=>{const g=GLO[i];p.style.setProperty('--tp','var(--ok)');p.innerHTML=det(g.n,[['En una frase',g.a],['En detalle',g.d],['En la actividad',g.e]])})});
+
+const RES=[['La Esquina',5,'buen café'],['Dulce Pan',2,'pan caro'],['La Esquina',4,'café fuerte'],['Aroma',5,'buen pan'],['Dulce Pan',3,'servicio lento']];
+const KOPT=[
+{b:'cafetería → calificación',f:x=>[[x[0],x[1]]],q:'¿Qué calificaciones recibió cada cafetería?'},
+{b:'palabra → 1',f:x=>x[2].split(' ').map(w=>[w,1]),q:'¿Cuántas veces aparece cada palabra?'},
+{b:'estrellas → 1',f:x=>[[x[1]+' estrellas',1]],q:'¿Cuántas reseñas hay de cada número de estrellas?'}];
+S.push({t:'ok',kick:'Conceptos · par clave-valor',title:'El par (clave, valor): la unidad de todo',wide:true,lede:'En MapReduce todos los datos viajan como pares. La clave es la etiqueta que decide qué datos se juntan; el valor es el dato que la acompaña.',
+body:()=>`<div class="cards">
+<div class="card"><span class="tg">Clave</span><h3>La etiqueta para agrupar</h3><p>Todos los pares con la misma clave terminan juntos. Elegir la clave es elegir la pregunta que se responde.</p></div>
+<div class="card"><span class="tg">Valor</span><h3>El dato que se lleva</h3><p>Un número, un texto o incluso otro par. Es lo que después se suma, se compara o se junta.</p></div>
+<div class="card"><span class="tg">Ejemplos</span><h3>(Quito, 18) · (café, 1) · (c1, Ana)</h3><p>Ciudad y temperatura, palabra y aparición, cliente y nombre.</p></div></div>
+<h3 style="font-weight:800;font-size:20px">Pruébenlo: las mismas 5 reseñas, tres claves distintas</h3>
+<div class="tbl" style="--c:3"><div><span>cafetería</span><span>estrellas</span><span>texto</span></div>${RES.map(x=>`<div><span>${x[0]}</span><span>${x[1]}</span><span>${x[2]}</span></div>`).join('')}</div>
+<div class="seg" id="kvS">${KOPT.map((o,i)=>`<button data-i="${i}">${o.b}</button>`).join('')}</div>
+<div class="panel body" id="kvO"></div>
+<p class="src">Reseñas de ejemplo.</p>`,
+mount:r=>{const show=i=>{$$('#kvS button',r).forEach((b,j)=>b.classList.toggle('on',i===j));const o=KOPT[i],ps=RES.flatMap(o.f);
+$('#kvO',r).innerHTML=`<div class="ks">${ps.map((p,k)=>`<span class="kv r1" style="animation:up .35s ${k*50}ms backwards">${esc(p[0])}<b>${esc(p[1])}</b></span>`).join('')}</div><p style="font-size:18px"><b>Con esta clave respondemos:</b> ${o.q}</p>`};
+$$('#kvS button',r).forEach(b=>b.onclick=()=>show(+b.dataset.i));show(1)}});
+
+const MOPS=[
+{b:'Pasar a mayúsculas',f:w=>[w.toUpperCase()],t:'Uno a uno: cada elemento produce exactamente un resultado.'},
+{b:'Emitir (palabra, 1)',f:w=>[[w,1]],t:'Uno a uno, en forma de par: es el map del conteo de palabras.'},
+{b:'Solo palabras de 5 letras o más',f:w=>Array.from(w).length>=5?[[w,1]]:[],t:'Uno a cero o uno: el map también puede descartar (filtrar).'},
+{b:'Separar en letras',f:w=>Array.from(w).map(c=>[c,1]),t:'Uno a muchos: un elemento puede producir varios resultados.'}];
+S.push({t:'map',kick:'Conceptos · map',title:'Map: la misma operación, a cada elemento, por separado',wide:true,lede:'Map toma una lista y aplica la misma regla a cada elemento, uno por uno. Lo importante: para procesar un elemento no necesita ver los demás.',
+body:()=>`<div class="row"><input class="inp" id="mpI" value="café pan servicio café sol" aria-label="Lista de palabras" style="width:min(420px,100%)"></div>
+<div class="seg" id="mpS">${MOPS.map((o,i)=>`<button data-i="${i}">${o.b}</button>`).join('')}</div>
+<div class="calc2"><div class="panel" id="mpO"></div><div class="body">
+<div class="card" style="--tp:var(--map)"><span class="tg">Por qué importa</span><h3>Se puede repartir</h3><p>Como cada elemento se procesa solo, la lista puede partirse en pedazos y cada pedazo ir a una máquina distinta. El resultado es el mismo.</p></div>
+<div class="card" style="--tp:var(--map)"><span class="tg">Nueva palabra</span><h3>Mapper</h3><p>El worker que ejecuta map sobre su pedazo de datos. Si la entrada se divide en 4 fragmentos, hay 4 mappers trabajando al mismo tiempo.</p></div></div></div>`,
+mount:r=>{let cur=1;const draw=()=>{$$('#mpS button',r).forEach((b,j)=>b.classList.toggle('on',cur===j));const o=MOPS[cur],ws=$('#mpI',r).value.toLowerCase().match(/[\p{L}\p{N}]+/gu)||[];
+const fmt=x=>Array.isArray(x)?`<span class="kv r2">${esc(x[0])}<b>${esc(x[1])}</b></span>`:`<span class="kv r2">${esc(x)}</span>`;
+$('#mpO',r).innerHTML=`<p style="font-weight:800;margin-bottom:6px">${o.t}</p>`+ws.slice(0,12).map((w,k)=>{const out=o.f(w);return `<div class="mrow" style="--k:${k}"><span class="kv r0">${esc(w)}</span><span class="ar">&rarr;</span><span class="ks">${out.length?out.map(fmt).join(''):'<span class="src">(no emite nada)</span>'}</span></div>`}).join('')};
+$$('#mpS button',r).forEach(b=>b.onclick=()=>{cur=+b.dataset.i;draw()});$('#mpI',r).oninput=draw;draw()}});
+
+const SHP=[[1,'café'],[1,'pan'],[1,'café'],[2,'servicio'],[2,'café'],[3,'pan'],[3,'amable'],[3,'servicio']];
+S.push({t:'shu',kick:'Conceptos · shuffle y sort',title:'Shuffle junta lo que tiene la misma clave; sort lo ordena',wide:true,lede:'Después del map, los pares están dispersos en muchas máquinas. Antes de poder sumar, hay que reunir todos los pares de una misma palabra en un mismo lugar.',
+body:()=>`<div class="row"><button class="btn" id="shA">1. Agrupar (shuffle)</button><button class="btn" id="shB" style="--tp:var(--red)">2. Ordenar (sort)</button><button class="btn gh" id="shZ">Reiniciar</button></div>
+<div class="panel body"><p id="shT" style="font-weight:800;font-size:18px"></p><div class="grpw" id="shO"></div><div class="leg"><span class="kv m1">del mapper 1</span><span class="kv m2">del mapper 2</span><span class="kv m3">del mapper 3</span></div></div>
+<div class="cards">
+<div class="card" style="--tp:var(--shu)"><span class="tg">Shuffle (barajar, redistribuir)</span><h3>Mover cada par a su lugar</h3><p>Cada par viaja por la red hacia la máquina que se encarga de su clave. Lo hace el sistema, no el programador. Es como el correo: cada carta va a la oficina de su ciudad.</p></div>
+<div class="card" style="--tp:var(--red)"><span class="tg">Sort (ordenar)</span><h3>Ordenar por clave</h3><p>En cada máquina, los pares se ordenan por clave para que los iguales queden uno tras otro y se procesen en orden. Como el cartero que ordena sus cartas por calle.</p></div></div>`,
+mount:r=>{let st=0;const chip=([m,w])=>`<span class="kv m${m}">${esc(w)}<b>1</b></span>`;
+const draw=()=>{let html,txt;if(st===0){txt='Así quedan los pares al salir de 3 mappers: mezclados y en máquinas distintas.';html=[1,2,3].map((m,k)=>`<div class="grp" style="--k:${k}"><b>Mapper ${m}</b><div class="ks">${SHP.filter(p=>p[0]===m).map(chip).join('')}</div></div>`).join('')}
+else{const keys=[...new Set(SHP.map(p=>p[1]))];if(st===2)keys.sort((a,b)=>a.localeCompare(b,'es'));txt=st===1?'Shuffle: cada palabra junta todos sus pares, vengan del mapper que vengan.':'Sort: las claves quedan en orden alfabético, listas para el reduce.';
+html=keys.map((w,k)=>`<div class="grp" style="--k:${k}"><b>${esc(w)} &rarr; [${SHP.filter(p=>p[1]===w).map(()=>1).join(', ')}]</b><div class="ks">${SHP.filter(p=>p[1]===w).map(chip).join('')}</div></div>`).join('')}
+$('#shT',r).textContent=txt;$('#shO',r).innerHTML=html;$('#shA',r).disabled=st>=1;$('#shB',r).disabled=st!==1};
+$('#shA',r).onclick=()=>{st=1;draw()};$('#shB',r).onclick=()=>{st=2;draw()};$('#shZ',r).onclick=()=>{st=0;draw()};draw()}});
+
+const RDS=[{k:'café',v:[1,1,1,1]},{k:'Quito (temperaturas)',v:[18,21,16,19]},{k:'La Esquina (estrellas)',v:[5,4,5,2]}];
+const ROPS=[['Sumar',v=>v.reduce((a,b)=>a+b,0),v=>v.join(' + ')],['Contar',v=>v.length,v=>`${v.length} valores`],['Máximo',v=>Math.max(...v),v=>`el mayor de ${v.join(', ')}`],['Mínimo',v=>Math.min(...v),v=>`el menor de ${v.join(', ')}`],['Promedio',v=>(v.reduce((a,b)=>a+b,0)/v.length).toFixed(2).replace('.',','),v=>`(${v.join(' + ')}) ÷ ${v.length}`]];
+S.push({t:'red',kick:'Conceptos · reduce',title:'Reduce: muchos valores de una clave se vuelven uno',wide:true,lede:'Reduce recibe una clave con la lista de todos sus valores y los combina en un resultado: una suma, un máximo, un promedio.',
+body:()=>`<div class="seg" id="rdK">${RDS.map((d,i)=>`<button data-i="${i}">${d.k}</button>`).join('')}</div>
+<div class="seg" id="rdO">${ROPS.map((o,i)=>`<button data-i="${i}">${o[0]}</button>`).join('')}</div>
+<div class="calc2"><div class="rb" style="background:var(--red-s)"><small id="rdIn"></small><b id="rdR" style="color:var(--red)"></b><span id="rdC"></span></div>
+<div class="card" style="--tp:var(--red)"><span class="tg">Nueva palabra</span><h3>Reducer</h3><p>El worker que ejecuta reduce. Recibe un grupo de claves (por ejemplo, todas las que empiezan de la A a la F) y llama a reduce una vez por cada clave.</p></div></div>
+${call('Reduce es la única fase que ve todos los valores de una clave a la vez. Por eso debe esperar a que terminen el map y el shuffle.')}`,
+mount:r=>{let k=0,o=0;const draw=()=>{$$('#rdK button',r).forEach((b,j)=>b.classList.toggle('on',k===j));$$('#rdO button',r).forEach((b,j)=>b.classList.toggle('on',o===j));const d=RDS[k],op=ROPS[o];
+$('#rdIn',r).textContent=`reduce(${d.k}, [${d.v.join(', ')}])`;$('#rdR',r).textContent=op[1](d.v);$('#rdC',r).textContent=`${op[0]}: ${op[2](d.v)}`};
+$$('#rdK button',r).forEach(b=>b.onclick=()=>{k=+b.dataset.i;draw()});$$('#rdO button',r).forEach(b=>b.onclick=()=>{o=+b.dataset.i;draw()});draw()}});
+
+S.push({t:'ok',kick:'Conceptos · todo junto',title:'Las cuatro piezas en una escena conocida: contar votos',wide:true,lede:'Así se cuentan los votos de una elección, y así funciona MapReduce. Cada mesa trabaja sola; después todo se reúne y se suma.',
+body:()=>`<div class="anal">
+<div class="card" style="--pc:var(--map)"><h3>Map</h3><p>Cada mesa electoral cuenta sus papeletas al mismo tiempo que las demás y escribe un acta: (candidato A, 120), (candidato B, 95).</p><p><b>Quién:</b> cada mesa es un mapper.</p></div>
+<div class="card" style="--pc:var(--shu)"><h3>Shuffle</h3><p>Las actas viajan a la oficina central. Todos los resultados del candidato A van al mismo escritorio.</p><p><b>Quién:</b> el sistema de traslado, no las mesas.</p></div>
+<div class="card" style="--pc:var(--red)"><h3>Sort</h3><p>En cada escritorio se ordenan las actas por candidato para revisarlas en orden.</p><p><b>Quién:</b> el sistema, antes de sumar.</p></div>
+<div class="card" style="--pc:var(--red)"><h3>Reduce</h3><p>Se suman los votos de cada candidato y sale el total.</p><p><b>Quién:</b> cada escritorio es un reducer.</p></div></div>
+<p class="src">El organismo que reparte el trabajo y vigila que todas las mesas entreguen hace de master.</p>
+<div class="pl">${[
+{q:'Para hacer su parte, el map necesita ver todos los datos.',a:'no',n:'Falso. Cada mapper solo ve su fragmento; por eso se pueden ejecutar muchos a la vez.'},
+{q:'El shuffle lo programa el estudiante.',a:'no',n:'Falso. El programador escribe map y reduce; el shuffle y el sort los hace el sistema.'},
+{q:'Después del shuffle, todos los valores de una misma clave están en el mismo lugar.',a:'yes',n:'Verdadero. Ese es justamente su trabajo, y es lo que permite que el reduce sume todo.'}].map(x=>`<div class="pr" data-a="${x.a}"><span class="q">${x.q}</span><span class="row"><button class="pb" data-g="yes">Verdadero</button><button class="pb" data-g="no">Falso</button></span><span class="note">${x.n}</span></div>`).join('')}<p class="src psc">0 de 3 acertadas</p></div>`,mount:predict});
+
+/* 3 · Actividad */
+const ACT=[['Repartir','Cada grupo mapper recibe un fragmento impreso. El docente es el coordinador (master): reparte y vigila.'],['Map','Cada mapper escribe un papelito por palabra: (palabra, 1). Una palabra repetida se escribe tantas veces como aparezca.'],['Shuffle','Cada papelito se lleva a la mesa reducer que le toca según la letra inicial de la palabra.'],['Sort','En cada mesa reducer se ordenan los papelitos alfabéticamente y se apilan los iguales.'],['Reduce','Cada reducer suma los papelitos de cada palabra y anota el total en la pizarra.'],['Comparar','Una persona cuenta sola los 4 fragmentos a la vez. ¿Quién terminó antes y con menos errores?']];
+S.push({t:'red',kick:'Actividad sin computadora · 15 min',title:'MapReduce con papel y lápiz',wide:true,lede:'Ahora que conocen los términos, los van a ejecutar: cuatro grupos son mappers (aplican map a su fragmento) y tres personas son reducers (reciben su grupo de palabras y suman). Una persona cronometra y otra cuenta sola para comparar.',
+body:()=>`<div class="two"><div><div class="steps">${ACT.map((a,i)=>`<div class="st"><span class="n">${i+1}</span><div><h3>${a[0]}</h3><p>${a[1]}</p></div></div>`).join('')}</div>
+<div class="row" style="margin-top:12px"><button class="btn" id="aN">Siguiente paso ${ic('i-r')}</button><button class="btn gh" id="aA">Ver todo</button></div></div>
+<div class="body"><div class="ptab"><div><span>Regla de reparto (partitioner)</span><span>Mesa</span></div><div><span>Palabras de la A a la F</span><b style="--c:var(--red)">Reducer 1</b></div><div><span>Palabras de la G a la O</span><b style="--c:var(--shu)">Reducer 2</b></div><div><span>Palabras de la P a la Z</span><b style="--c:var(--map)">Reducer 3</b></div></div>
+<button class="btn" data-timer="600">${ic('i-c')}Iniciar 10 minutos</button>
+${call('Material: los 4 fragmentos de la siguiente diapositiva impresos, papelitos o post-its y tres mesas rotuladas.')}</div></div>`,
+mount:r=>{const st=$$('.st',r);let k=1;const up=()=>{st.forEach((e,i)=>e.classList.toggle('hid',i>=k));$('#aN',r).disabled=k>=st.length};$('#aN',r).onclick=()=>{k++;up()};$('#aA',r).onclick=()=>{k=st.length;up()};up()}});
+
+/* 4 · Fragmentos */
+S.push({t:'red',kick:'Actividad · material',title:'Los cuatro fragmentos de entrada',wide:true,lede:'Reseñas de una cafetería escritas para la actividad. Cada grupo mapper recibe solo el suyo; nadie ve el texto completo.',
+body:()=>`<div class="cards">${FRAGS.map((f,i)=>`<div class="frag"><b>Fragmento ${i+1} · Mapper ${i+1}</b>${esc(f)}</div>`).join('')}</div>
+<div class="row"><button class="btn gh" id="fCp">Copiar los 4 fragmentos para imprimir</button><span class="src" id="fMsg"></span></div>
+${call('Pista para el docente: "el", "café", "pan" y "servicio" se repiten mucho. La mesa A–F recibirá muchos más papelitos que las otras: guarden esa observación para hablar de desbalance.')}`,
+mount:r=>{$('#fCp',r).onclick=async()=>{const t=FRAGS.map((f,i)=>`Fragmento ${i+1}\n${f}`).join('\n\n');try{await navigator.clipboard.writeText(t);$('#fMsg',r).textContent='Copiado.'}catch(e){$('#fMsg',r).textContent='No se pudo copiar; seleccionen el texto en pantalla.'}}}});
+
+/* 5 · Giro */
+S.push({t:'red',kick:'Actividad · el giro',title:'A mitad de la actividad, un mapper se cae',wide:true,lede:'El docente retira al grupo del fragmento 3 cuando ya entregó parte de sus papelitos. ¿Qué hace el coordinador?',
+body:()=>`<div class="pl">
+${[{q:'Hay que repetir toda la actividad desde cero.',a:'no',n:'No hace falta: solo se rehace el trabajo del grupo que cayó. El resto de mappers y reducers sigue.'},
+{q:'El coordinador entrega el fragmento 3 a otro grupo que ya terminó.',a:'yes',n:'Así trabaja Hadoop: el master detecta que un nodo no responde y reasigna sus tareas a otro nodo libre.'},
+{q:'Los papelitos que el grupo 3 ya entregó se pueden usar tal cual, aunque el fragmento se procese de nuevo.',a:'no',n:'Cuidado: si se rehace el fragmento completo y se suman los papelitos ya entregados, esas palabras se cuentan dos veces. El sistema real descarta la salida parcial de una tarea fallida.'}].map(x=>`<div class="pr" data-a="${x.a}"><span class="q">${x.q}</span><span class="row"><button class="pb" data-g="yes">Verdadero</button><button class="pb" data-g="no">Falso</button></span><span class="note">${x.n}</span></div>`).join('')}
+<p class="src psc">0 de 3 acertadas</p></div>
+${disc('Para discutir','¿Qué fue lo más lento de la actividad: escribir, trasladar papelitos o sumar?',180)}`,mount:predict});
+
+/* 6 · Tres fases */
+const PH=[
+{n:'Map',c:'--map',s:'Transformar cada registro',d:'Lee su fragmento registro por registro y emite cero o más pares (clave, valor).',a:'Cada grupo escribió (palabra, 1) en un papelito.',i:'Un fragmento del archivo. En Hadoop, un bloque de HDFS (128 MB por defecto).',o:'Pares intermedios, guardados en el disco local del nodo.',k:'Lo escribe el programador. Corre en paralelo, idealmente en el nodo que ya tiene el bloque.'},
+{n:'Shuffle y sort',c:'--shu',s:'Agrupar por clave',d:'El sistema decide a qué reducer va cada par, lo envía por la red y ordena por clave.',a:'Llevar los papelitos a la mesa de su letra y ordenarlos.',i:'Todos los pares de todos los mappers.',o:'Para cada clave, la lista completa de sus valores: (clave, [v1, v2, ...]).',k:'Lo hace el framework, no el programador. Es la fase que más red consume.'},
+{n:'Reduce',c:'--red',s:'Combinar los valores',d:'Recibe cada clave con su lista de valores y produce el resultado final.',a:'Sumar los papelitos de cada palabra y anotarlo.',i:'(clave, [valores]) ya agrupados y ordenados.',o:'El resultado final, escrito en HDFS.',k:'Lo escribe el programador. El número de reducers también lo decide él.'}];
+S.push({t:'map',kick:'Teoría',title:'Lo que hicieron tiene nombre: tres fases',wide:true,lede:'Map y reduce los escribe el programador. El shuffle lo hace el sistema, y es donde está el trabajo pesado de red.',
+body:()=>`<div class="phases">${PH.map(p=>`<div class="ph" style="--pc:var(${p.c})"><b>${p.n}</b><span>${p.s}</span></div>`).join('')}</div>${hint('Toca cada fase')}<div class="panel" id="phD"></div>`,
+mount:r=>explore(r,'.ph',$('#phD',r),(i,p)=>{const x=PH[i];p.style.setProperty('--tp',`var(${x.c})`);p.innerHTML=det(x.n,[['Qué hace',x.d],['En la actividad',x.a],['Entrada',x.i],['Salida',x.o],['Quién lo hace',x.k]])})});
+
+/* 7 · Simulador */
+S.push({t:'map',kick:'Teoría · simulador',title:'El conteo de palabras, paso a paso',wide:true,lede:'Cambien el texto, el número de mappers y reducers o activen el combiner, y avancen fase por fase.',
+body:()=>`<textarea id="sT" rows="3" aria-label="Texto de entrada">${esc(SAMPLE)}</textarea>
+<p class="src">Texto de ejemplo; pueden reemplazarlo por cualquier otro.</p>
+<div class="simc"><label class="f">Mappers<select id="sM">${[2,3,4].map(v=>`<option${v===3?' selected':''}>${v}</option>`).join('')}</select></label>
+<label class="f">Reducers<select id="sR">${[2,3].map(v=>`<option${v===2?' selected':''}>${v}</option>`).join('')}</select></label>
+<label class="tog"><input type="checkbox" id="sC">Combiner</label><label class="tog"><input type="checkbox" id="sS">Quitar palabras vacías</label>
+<span class="row"><button class="btn" id="sN">Siguiente fase ${ic('i-r')}</button><button class="btn gh" id="sZ">Reiniciar</button></span></div>
+<div class="stepbar" id="sB"></div>
+<div class="lanes" id="sL"></div>
+<div class="stats" id="sX"></div>`,
+mount:r=>{let step=0;const L=['Dividir','Map','Shuffle y sort','Reduce'],LC=['--ink','--map','--shu','--red'];
+const draw=(fresh)=>{const M=+$('#sM',r).value,R=+$('#sR',r).value,C=$('#sC',r).checked,st=$('#sS',r).checked;const d=runMR($('#sT',r).value,M,R,C,st);
+$('#sB',r).innerHTML=L.map((l,i)=>`<span class="${i<=step?'on':''}" style="--sc2:var(${LC[i]})">${i+1}. ${l}</span>`).join('');
+const chip=([w,v])=>`<span class="kv r${part(w,R)}">${esc(w)}<b>${v}</b></span>`;
+const lane=(i,h,sub,inner)=>`<div class="lane${i>step?' off':''}${i===fresh?' fresh':''}" style="--lc:var(${LC[i]})"><h3>${h}<span>${sub}</span></h3>${i<=step?inner:'<p class="src">Pendiente</p>'}</div>`;
+const mx=Math.max(1,...d.red.flat().map(x=>x[1]));
+$('#sL',r).innerHTML=
+lane(0,'Fragmentos',M+' partes',d.frags.map((f,i)=>`<div class="bx"><small>Fragmento ${i+1}</small><p>${esc(f.join(' '))||'(vacío)'}</p></div>`).join(''))+
+lane(1,'Map',C?'con combiner':'(palabra, 1)',d.maps.map((p,i)=>`<div class="bx" style="--bc:var(--map)"><small>Mapper ${i+1} · ${p.length} pares</small><div class="ks">${p.map(chip).join('')||'<span class="src">sin pares</span>'}</div></div>`).join(''))+
+lane(2,'Shuffle y sort','por reducer',d.sorted.map((g,i)=>`<div class="bx" style="--bc:var(${['--red','--shu','--map'][i]})"><small>Hacia reducer ${i+1} · ${g.length} claves</small><div class="gl">${g.map(([w,vs])=>`<div><span class="kv r${i}">${esc(w)}</span><code>[${vs.join(', ')}]</code></div>`).join('')||'<span class="src">ninguna clave</span>'}</div></div>`).join(''))+
+lane(3,'Reduce','suma',d.red.map((g,i)=>`<div class="bx" style="--bc:var(${['--red','--shu','--map'][i]})"><small>Reducer ${i+1}</small>${g.map(([w,v])=>`<div class="rr"><span>${esc(w)}</span><i style="width:${v/mx*100}%"></i><b>${v}</b></div>`).join('')||'<span class="src">sin resultados</span>'}</div>`).join(''));
+$('#sX',r).innerHTML=`<div class="stat"><b>${d.emitted}</b>palabras procesadas</div><div class="stat"><b>${d.sent}</b>pares enviados por la red</div><div class="stat"><b>${d.keys}</b>claves distintas</div><div class="stat"><b>${d.red.map(g=>g.length).join(' / ')}</b>claves por reducer</div>`;
+$('#sN',r).disabled=step>=3};
+$('#sN',r).onclick=()=>{if(step<3){step++;draw(step)}};$('#sZ',r).onclick=()=>{step=0;draw(0)};
+['#sM','#sR','#sC','#sS'].forEach(s=>$(s,r).onchange=()=>draw(-1));$('#sT',r).oninput=()=>draw(-1);draw(0)}});
+
+/* 8 · Contrato clave-valor */
+S.push({t:'map',kick:'Teoría · el contrato',title:'Todo viaja como pares (clave, valor)',wide:true,lede:'El programador solo escribe dos funciones. Con estas dos firmas se resuelven problemas muy distintos.',
+body:()=>`<div class="sig"><div style="--pc:var(--map)"><b>map</b>(k1, v1) &rarr; lista de (k2, v2)</div><div style="--pc:var(--red)"><b>reduce</b>(k2, lista de v2) &rarr; lista de (k3, v3)</div></div>
+<div class="flow">
+<div class="fbox" style="--fc:var(--ink)"><small>Entrada (k1, v1)</small><code>("reseña_7", "el café es bueno y el pan es bueno")</code></div><span class="arr">&rarr;</span>
+<div class="fbox" style="--fc:var(--map)"><small>Map emite (k2, v2)</small><div class="ks">${['el','café','es','bueno','y','el','pan','es','bueno'].map(w=>`<span class="kv r2">${w}<b>1</b></span>`).join('')}</div></div><span class="arr">&rarr;</span>
+<div class="fbox" style="--fc:var(--shu)"><small>Shuffle agrupa</small><code>("bueno", [1, 1])<br>("el", [1, 1])<br>("es", [1, 1])<br>...</code></div><span class="arr">&rarr;</span>
+<div class="fbox" style="--fc:var(--red)"><small>Reduce (k3, v3)</small><code>("bueno", 2)<br>("el", 2)<br>("es", 2)</code></div></div>
+${call('La clave de entrada (k1) suele ser la posición de la línea en el archivo o un identificador, y el map la ignora. La clave que importa es la que emite el map (k2): decide qué datos terminan juntos en el mismo reducer.')}
+<h3 style="font-weight:800;font-size:20px">Cómo se ve el contrato en Hadoop</h3>
+<div class="cards">
+<div class="card"><span class="tg">Entrada</span><h3>InputFormat decide (k1, v1)</h3><p>Con TextInputFormat, la clave es la posición en bytes donde empieza la línea y el valor es la línea completa.</p></div>
+<div class="card"><span class="tg">Tipos</span><h3>Los tipos deben encajar</h3><p>Lo que emite el map (k2, v2) es exactamente lo que recibe el reduce. Las claves deben poder ordenarse y todo debe poder serializarse (Writable en Java).</p></div>
+<div class="card"><span class="tg">Salida</span><h3>Un archivo por reducer</h3><p>Cada reducer escribe su archivo en HDFS: part-r-00000, part-r-00001... Con R reducers quedan R archivos.</p></div>
+<div class="card"><span class="tg">Sin estado</span><h3>Funciones independientes</h3><p>Cada llamada a map no debe depender de otra. Eso permite ejecutarlas en cualquier orden, en cualquier nodo, y repetirlas si algo falla.</p></div></div>
+${disc('Pregunta rápida','Si quisiera contar reseñas por cafetería en lugar de palabras, ¿qué clave emitiría el map?',60)}`});
+
+/* Anatomía de un trabajo */
+const AN=[
+{n:'Dividir la entrada',w:['HDFS','--ink'],d:'La librería divide los archivos de entrada en M fragmentos (splits). En el paper de Google medían de 16 a 64 MB; en Hadoop, normalmente un split por bloque de HDFS (128 MB). Luego arranca copias del programa en el clúster.',a:'Cortar el texto en 4 fragmentos impresos.'},
+{n:'El master asigna',w:['memoria del master','--ink'],d:'Una de las copias es el master; las demás son workers. El master asigna las M tareas map y las R tareas reduce a workers libres, y guarda el estado de cada tarea: inactiva, en curso o terminada, y en qué nodo está.',a:'El docente reparte los fragmentos y anota quién tiene cada uno.'},
+{n:'Ejecutar map',w:['memoria del worker','--map'],d:'El worker lee su split, lo convierte en pares (clave, valor) y llama a map() una vez por registro. Los pares que emite se acumulan en un buffer en memoria.',a:'Cada grupo lee su fragmento y escribe papelitos (palabra, 1).'},
+{n:'Particionar y guardar',w:['disco local','--map'],d:'Periódicamente el buffer se vuelca al disco local, dividido en R particiones con la función de partición. El worker informa al master dónde quedó cada partición.',a:'Separar los papelitos en tres montones según la mesa de destino.'},
+{n:'Copiar y ordenar',w:['red','--shu'],d:'El master avisa a cada reducer dónde están sus datos. El reducer los lee por red desde todos los mappers y, cuando tiene todo, ordena por clave (con ordenamiento externo si no cabe en memoria).',a:'Llevar los papelitos a su mesa y ordenarlos alfabéticamente.'},
+{n:'Ejecutar reduce',w:['memoria del worker','--red'],d:'El reducer recorre las claves en orden y llama a reduce(clave, valores) una vez por cada clave distinta. Lo que emite se agrega al archivo de salida de su partición.',a:'Sumar los papelitos de cada palabra.'},
+{n:'Terminar',w:['HDFS','--red'],d:'Cuando todas las tareas terminan, el master avisa al programa del usuario. Quedan R archivos de salida, que muchas veces son la entrada de otro trabajo MapReduce.',a:'Anotar los totales en la pizarra.'}];
+S.push({t:'map',kick:'Teoría · anatomía de un trabajo',title:'Un trabajo MapReduce en siete pasos',wide:true,lede:'Así describe la ejecución el paper original. Toquen cada paso y fíjense dónde están los datos en ese momento: memoria, disco local, red o HDFS.',
+body:()=>`<div class="chn">${AN.map((a,i)=>`<div class="xc"><b>Paso ${i+1}</b><span>${a.n}</span></div>`).join('')}</div>${hint('Toca cada paso')}<div class="panel" id="anD"></div>
+<p class="src">Fuente: Dean y Ghemawat (2004), MapReduce: Simplified Data Processing on Large Clusters, sección 3.1.</p>`,
+mount:r=>explore(r,'.chn .xc',$('#anD',r),(i,p)=>{const a=AN[i];p.innerHTML=det(`Paso ${i+1}: ${a.n}`,[['Qué ocurre',a.d],['Dónde están los datos',`<span class="where" style="--wc:var(${a.w[1]})">${a.w[0]}</span>`],['En la actividad',a.a]])})});
+
+/* Dentro del map */
+const MI=[
+{n:'InputSplit',d:'Una referencia lógica a una porción del archivo: dónde empieza, cuánto mide y en qué nodos está. No copia datos.',w:'El número de tareas map es igual al número de splits. Un archivo de 10 GB con bloques de 128 MB produce unas 80 tareas map.',k:'Tamaño de bloque de HDFS (dfs.blocksize, 128 MB por defecto).'},
+{n:'RecordReader',d:'Convierte los bytes del split en registros (k1, v1). Con TextInputFormat entrega (posición en bytes, línea).',w:'Una línea puede quedar cortada entre dos bloques. El lector termina de leerla aunque esté en el bloque siguiente, y el siguiente split salta esa línea incompleta.',k:'InputFormat: TextInputFormat, KeyValueTextInputFormat, SequenceFileInputFormat...'},
+{n:'map()',d:'Se llama una vez por registro. Emite cero, uno o muchos pares con context.write(k2, v2).',w:'Al ser independiente de los demás registros, puede correr en cualquier nodo y repetirse sin cambiar el resultado.',k:'setup() se llama una vez al empezar y cleanup() una vez al terminar la tarea: útiles para top-N o para cargar tablas pequeñas.'},
+{n:'Buffer circular',d:'Los pares no van directo al disco: se acumulan en un buffer en memoria. Al llegar a un umbral, un hilo en segundo plano lo vuelca al disco mientras el map sigue trabajando.',w:'Escribir de a poco en disco sería lentísimo. Si el buffer es pequeño, habrá muchos volcados.',k:'mapreduce.task.io.sort.mb = 100 MB y umbral de volcado de 80 % (mapreduce.map.sort.spill.percent).'},
+{n:'Spill: particionar, ordenar, combinar',d:'Antes de escribir cada volcado, el hilo asigna cada par a su reducer con el partitioner, ordena por clave dentro de cada partición y, si existe, aplica el combiner.',w:'Por eso a cada reducer le llega su parte ya ordenada desde cada mapper: solo tendrá que mezclar listas ordenadas.',k:'Cada volcado crea un archivo nuevo en el disco local.'},
+{n:'Merge final',d:'Al terminar la tarea, todos los volcados se mezclan en un único archivo particionado y ordenado, listo para que los reducers lo descarguen.',w:'Si hubo al menos 3 volcados, el combiner se vuelve a aplicar en la mezcla. La salida del map puede comprimirse para viajar menos por la red.',k:'Mezcla de 10 archivos a la vez (mapreduce.task.io.sort.factor); compresión con mapreduce.map.output.compress.'}];
+S.push({t:'map',kick:'Teoría · dentro del map',title:'Qué pasa dentro de una tarea map',wide:true,lede:'Escribimos solo la función map, pero alrededor de ella Hadoop lee, separa, ordena y guarda. Estos pasos explican por qué el shuffle funciona.',
+body:()=>`<div class="chn">${MI.map((a,i)=>`<div class="xc"><b>${i+1}</b><span>${a.n}</span></div>`).join('')}</div>${hint('Toca cada etapa')}<div class="panel" id="miD"></div>`,
+mount:r=>explore(r,'.chn .xc',$('#miD',r),(i,p)=>{const a=MI[i];p.innerHTML=det(a.n,[['Qué hace',a.d],['Por qué importa',a.w],['En Hadoop',a.k]])})});
+
+/* Shuffle y reduce */
+const SR=[
+{n:'Copiar (fetch)',d:'Cada reducer descarga su partición de cada mapper apenas ese mapper termina, sin esperar a los demás.',w:'Así la transferencia por red se superpone con los maps que siguen corriendo.',k:'5 descargas en paralelo (mapreduce.reduce.shuffle.parallelcopies). Los reducers pueden arrancar cuando el 5 % de los maps terminó (mapreduce.job.reduce.slowstart.completedmaps).'},
+{n:'Mezclar y ordenar',d:'Como cada pedazo ya viene ordenado, el reducer solo mezcla listas ordenadas (merge sort), en memoria y, si no alcanza, en disco.',w:'Mezclar listas ya ordenadas es mucho más barato que ordenar desde cero.',k:'La función reduce no puede empezar hasta que lleguen los datos de todos los maps: una clave podría aparecer en el último.'},
+{n:'Agrupar',d:'Los valores de una misma clave se entregan juntos como un iterador, no como una lista cargada en memoria.',w:'Una clave puede tener millones de valores; el iterador permite recorrerlos sin que quepan todos en RAM. El precio: solo se pueden recorrer una vez.',k:'Comparadores de ordenamiento y de agrupación: con ellos se implementa el ordenamiento secundario (secondary sort).'},
+{n:'reduce()',d:'Se llama una vez por clave distinta, en orden creciente de clave dentro de la partición.',w:'Ese orden garantizado permite, por ejemplo, producir salidas ordenadas o detectar cambios de clave.',k:'Como en el map, existen setup() y cleanup() por tarea.'},
+{n:'Escribir la salida',d:'El OutputFormat escribe el resultado en HDFS, un archivo por reducer (part-r-00000...), con sus réplicas.',w:'Cada tarea escribe primero en un directorio temporal y al terminar lo renombra. Si una tarea se ejecutó dos veces, solo una salida queda.',k:'TextOutputFormat escribe "clave TAB valor" por línea.'},
+{n:'¿Cuántos reducers?',d:'Lo decide el programador. Por defecto es 1. Con 0 reducers el trabajo es solo map: no hay shuffle y cada mapper escribe directo en HDFS.',w:'Pocos reducers: cada uno con demasiado trabajo. Demasiados: muchos archivos pequeños y sobrecarga.',k:'La guía de Hadoop sugiere 0,95 o 1,75 × (nodos × contenedores por nodo). Con 0,95 todos arrancan a la vez; con 1,75 los nodos rápidos hacen una segunda ronda.'}];
+S.push({t:'shu',kick:'Teoría · dentro del shuffle y del reduce',title:'Del disco del mapper al archivo final',wide:true,lede:'El shuffle es la parte que el programador no escribe y la que más pesa: mueve por la red todos los datos intermedios.',
+body:()=>`<div class="chn">${SR.map((a,i)=>`<div class="xc"><b>${i+1}</b><span>${a.n}</span></div>`).join('')}</div>${hint('Toca cada etapa')}<div class="panel" id="srD"></div>
+${call('Regla práctica de rendimiento: cuanto menos datos emita el map, menos red usa el shuffle. Por eso se filtra temprano, se usa combiner y se comprime la salida del map.')}`,
+mount:r=>explore(r,'.chn .xc',$('#srD',r),(i,p)=>{const a=SR[i];p.innerHTML=det(a.n,[['Qué hace',a.d],['Por qué importa',a.w],['En Hadoop',a.k]])})});
+
+/* 9 · Combiner */
+S.push({t:'shu',kick:'Teoría · combiner',title:'El combiner suma en casa antes de viajar',wide:true,lede:'Es un mini reduce que corre en cada mapper. No cambia el resultado: reduce cuántos pares cruzan la red.',
+body:()=>`<div class="panel bars" id="cbB"></div>
+<p class="src">Calculado con el texto de ejemplo del simulador, 3 mappers.</p>
+<div class="cards">
+<div class="card" style="--tp:var(--ok)"><span class="tg">Se puede usar</span><h3>Operaciones asociativas y conmutativas</h3><p>Suma, conteo, máximo, mínimo. Da igual en qué orden ni en qué grupos se combinen.</p></div>
+<div class="card" style="--tp:var(--bad)"><span class="tg">Cuidado</span><h3>Promedio, mediana, valores únicos</h3><p>Un promedio de promedios no es el promedio. Hay que cambiar lo que se emite (lo veremos en el ejercicio de diseño).</p></div>
+<div class="card" style="--tp:var(--shu)"><span class="tg">En la actividad</span><h3>Un papelito "(el, 7)"</h3><p>En lugar de siete papelitos "(el, 1)", el grupo pudo escribir uno solo. Menos traslados, misma suma.</p></div></div>
+<div class="cards">
+<div class="card"><span class="tg">Teoría</span><h3>Puede correr 0, 1 o varias veces</h3><p>Hadoop no garantiza cuántas veces aplica el combiner (en cada volcado y otra vez al mezclar). El resultado final no puede depender de eso.</p></div>
+<div class="card"><span class="tg">Teoría</span><h3>Entra y sale el mismo tipo</h3><p>Recibe la salida del map y su salida va al reducer como si viniera del map. Por eso, en el conteo, el mismo reducer sirve como combiner.</p></div>
+<div class="card"><span class="tg">Teoría</span><h3>Solo actúa dentro de un mapper</h3><p>Combina los pares de un nodo; nunca ve datos de otro mapper. El reducer siempre hace la combinación final.</p></div></div>`,
+mount:r=>{const a=runMR(SAMPLE,3,2,false,false),b=runMR(SAMPLE,3,2,true,false);const mx=a.sent;
+$('#cbB',r).innerHTML=[['Sin combiner',a.sent,'--red'],['Con combiner',b.sent,'--shu']].map(x=>`<div class="br" style="--bc:var(${x[2]})"><span>${x[0]}</span><span class="tr"><i style="width:0%" data-w="${x[1]/mx*100}"></i></span><b>${x[1]} pares</b></div>`).join('')+`<p style="font-size:17px">Con el combiner viajan <span class="hl">${Math.round((1-b.sent/a.sent)*100)} % menos</span> pares, y el conteo final es el mismo.</p>`;
+requestAnimationFrame(()=>$$('#cbB i',r).forEach(i=>i.style.width=i.dataset.w+'%'))}});
+
+/* 10 · Partitioner */
+S.push({t:'shu',kick:'Teoría · partitioner',title:'¿Quién decide a qué reducer va cada palabra?',wide:true,lede:'El partitioner. Por defecto aplica hash(clave) mod R: la misma clave siempre llega al mismo reducer, venga del mapper que venga.',
+body:()=>`<div class="row"><input class="inp" id="pW" value="café" aria-label="Palabra"><label class="f simc">Reducers (R)<select id="pR">${[2,3,4].map(v=>`<option${v===3?' selected':''}>${v}</option>`).join('')}</select></label></div>
+<div class="panel body"><div class="hashw" id="pH"></div><p class="hres" id="pO"></p><p class="src">Para la clase usamos un hash simple: la suma de los códigos de cada letra. Hadoop usa el hashCode de Java de la clave, con la misma idea.</p></div>
+<div><h3 style="font-weight:800;font-size:19px;margin-bottom:8px">Carga de cada reducer con el texto de ejemplo</h3><div class="bars" id="pL"></div></div>
+${call('Si una clave es muy frecuente (como "el"), su reducer recibe mucho más trabajo que los demás y todos esperan por él. Esto se llama desbalance o sesgo de datos (data skew).',true)}
+<div class="cards">
+<div class="card"><span class="tg">Por defecto</span><h3>HashPartitioner</h3><p>Calcula (hashCode de la clave) mod R. Reparte bien si hay muchas claves distintas y ninguna domina.</p></div>
+<div class="card"><span class="tg">Propio</span><h3>Partitioner a medida</h3><p>Se programa cuando se quiere controlar el destino: por ejemplo, todas las ventas de un mismo país en el mismo reducer y en el mismo archivo.</p></div>
+<div class="card"><span class="tg">Ordenar todo</span><h3>TotalOrderPartitioner</h3><p>Asigna rangos de claves a cada reducer (a-f, g-o, p-z) a partir de una muestra. Al unir los archivos de salida, el resultado queda ordenado globalmente.</p></div></div>`,
+mount:r=>{const up=()=>{const w=$('#pW',r).value.trim().toLowerCase()||'café',R=+$('#pR',r).value;const ch=Array.from(w).slice(0,12);const s=hsum(w);
+$('#pH',r).innerHTML=ch.map((c,i)=>`${i?'<span class="op">+</span>':''}<span class="lt"><b>${esc(c)}</b><span>${c.codePointAt(0)}</span></span>`).join('')+(Array.from(w).length>12?'<span class="op">...</span>':'')+`<span class="op">=</span><b>${s}</b>`;
+$('#pO',r).innerHTML=`${s} mod ${R} = ${s%R} &rarr; <span class="kv r${s%R}" style="font-size:20px">reducer ${s%R+1}</span>`;
+const t=tok(SAMPLE,false),cnt=Array(R).fill(0);t.forEach(x=>cnt[part(x,R)]++);const mx=Math.max(...cnt);
+$('#pL',r).innerHTML=cnt.map((c,i)=>`<div class="br" style="--bc:var(${['--red','--shu','--map','--ok'][i]})"><span>Reducer ${i+1}</span><span class="tr"><i style="width:${c/mx*100}%"></i></span><b>${c} pares</b></div>`).join('')};
+$('#pW',r).oninput=up;$('#pR',r).onchange=up;up()}});
+
+/* Granularidad */
+function grain(N){let s=11;const rnd=()=>(s=s*16807%2147483647)/2147483647;const w=Array.from({length:N},()=>.5+rnd());const tot=w.reduce((a,b)=>a+b,0);const sz=w.map(x=>x/tot*96);
+const sp=[1,1,1,.5],free=[0,0,0,0],bl=[[],[],[],[]];sz.forEach((z,k)=>{let j=0;for(let i=1;i<4;i++)if(free[i]<free[j])j=i;const d=z/sp[j];bl[j].push([free[j],d,k]);free[j]+=d});return{bl,mk:Math.max(...free)}}
+S.push({t:'map',kick:'Teoría · granularidad',title:'¿Por qué dividir en muchas más tareas que máquinas?',wide:true,lede:'Cuatro workers procesan el mismo trabajo total; el cuarto es la mitad de rápido. Cambien en cuántas tareas se divide y miren cuándo termina el trabajo.',
+body:()=>`<div class="seg" id="grS">${[4,8,16,64].map(n=>`<button data-n="${n}"${n===4?' class="on"':''}>${n} tareas</button>`).join('')}</div>
+<div class="panel body"><div class="gantt" id="grG"></div><p class="big" id="grT"></p><p class="src">Asignación dinámica: cada worker que se libera pide la siguiente tarea. El ideal es 96 unidades ÷ 3,5 workers equivalentes = 27,4.</p></div>
+<div class="cards">
+<div class="card"><h3>Balanceo dinámico</h3><p>Con tareas pequeñas, los workers rápidos toman más y el lento no frena a todos.</p></div>
+<div class="card"><h3>Recuperación rápida</h3><p>Si un nodo cae, sus muchas tareas pequeñas se reparten entre todos los demás, no recaen en uno solo.</p></div>
+<div class="card"><h3>Pero hay un límite</h3><p>El master toma O(M + R) decisiones y guarda O(M × R) estados. Cada tarea tiene un costo fijo de arranque, y R también fija el número de archivos de salida.</p></div></div>
+<p class="src">Ejemplo del paper original: M = 200 000 tareas map y R = 5 000 tareas reduce con 2 000 máquinas.</p>`,
+mount:r=>{const ax=Math.max(...[4,8,16,64].map(n=>grain(n).mk));const draw=n=>{const g=grain(n);
+$('#grG',r).innerHTML=g.bl.map((b,j)=>`<div class="gr"><span>Worker ${j+1}${j===3?' (lento)':''}</span><div class="gt">${b.map(([s,d,k])=>`<i style="left:${s/ax*100}%;width:${d/ax*100}%;--bc:var(${k%2?'--map':'--shu'})">${d/ax>.06?'T'+(k+1):''}</i>`).join('')}<span class="mk" style="left:${g.mk/ax*100}%"></span></div></div>`).join('');
+$('#grT',r).textContent=`El trabajo termina en ${g.mk.toFixed(1).replace('.',',')} unidades de tiempo`};
+$$('#grS button',r).forEach(b=>b.onclick=()=>{$$('#grS button',r).forEach(x=>x.classList.toggle('on',x===b));draw(+b.dataset.n)});draw(4)}});
+
+/* 11 · Fallos */
+S.push({t:'map',kick:'Teoría · tolerancia a fallos',title:'Si una máquina cae, se rehace solo su parte',wide:true,lede:'Toquen un nodo para hacerlo fallar. El master deja de recibir su señal y reasigna sus tareas map a los nodos vivos.',
+body:()=>`<div class="master">Master · reparte tareas y revisa periódicamente que cada nodo responda</div>
+<div class="clu" id="fC"></div>
+<p class="log" id="fL" aria-live="polite">Todos los nodos responden.</p>
+<div class="row"><div class="leg"><span class="tk d">terminada</span><span class="tk r">en curso</span><span class="tk re">reasignada</span></div><button class="btn gh" id="fZ">Reiniciar</button></div>
+${call('Una tarea map ya terminada en el nodo caído también se repite: su salida estaba en el disco local de ese nodo y se perdió con él. Una tarea reduce terminada no se repite, porque su salida ya está en HDFS, replicada.')}
+<div class="cards">
+<div class="card"><span class="tg">Detectar</span><h3>Latido periódico</h3><p>El master consulta a cada worker cada cierto tiempo. Si no responde, lo marca como caído y vuelve a poner sus tareas como inactivas.</p></div>
+<div class="card"><span class="tg">Si cae el master</span><h3>Punto único de falla</h3><p>En el diseño original, el master guarda puntos de control periódicos; si cae, el trabajo se reinicia. En Hadoop 2 hay un ApplicationMaster por trabajo que YARN puede relanzar.</p></div>
+<div class="card"><span class="tg">Garantía</span><h3>Mismo resultado que sin fallos</h3><p>Si map y reduce son deterministas, la salida es la misma que en una ejecución sin fallos. Por eso las funciones no deben depender de estado externo.</p></div>
+<div class="card"><span class="tg">Datos malos</span><h3>Saltar registros defectuosos</h3><p>Si un registro hace fallar la tarea una y otra vez, el sistema puede saltarlo y seguir. Útil con datos sucios de millones de líneas.</p></div></div>`,
+mount:r=>{let N;const reset=()=>{N=[1,2,3,4].map(i=>({id:i,dead:false,t:[{n:'M'+i,s:'d'},{n:'M'+(i+4),s:'r'}]}));$('#fL',r).textContent='Todos los nodos responden.';draw()};
+const draw=()=>{$('#fC',r).innerHTML=N.map((n,i)=>`<button class="nd${n.dead?' dead':''}" data-i="${i}" ${n.dead?'disabled':''} aria-label="Nodo ${n.id}${n.dead?', caído':', toca para hacerlo fallar'}"><h3>Nodo ${n.id}<span>${n.dead?'sin respuesta':'activo'}</span></h3>${n.dead?'':n.t.map(t=>`<span class="tk ${t.s}">${t.n}${t.s==='re'?' (otra vez)':''}</span>`).join('')}</button>`).join('');
+$$('.nd',r).forEach(b=>b.onclick=()=>{const k=+b.dataset.i,live=N.filter(n=>!n.dead&&n!==N[k]);if(!live.length){$('#fL',r).textContent='Es el último nodo vivo: sin él, el trabajo no puede continuar.';return}const n=N[k];n.dead=true;const moved=n.t;n.t=[];moved.forEach((t,j)=>live[j%live.length].t.push({n:t.n,s:'re'}));
+$('#fL',r).textContent=`El master no recibe señal del nodo ${n.id}. Reasigna ${moved.map(t=>t.n).join(' y ')} a ${[...new Set(moved.map((t,j)=>'nodo '+live[j%live.length].id))].join(' y ')}.`;draw()})};
+$('#fZ',r).onclick=reset;reset()}});
+
+/* Rezagados */
+S.push({t:'map',kick:'Teoría · rezagados',title:'Rezagados: la tarea lenta que retrasa todo',wide:true,lede:'Un trabajo termina cuando termina su tarea más lenta. Un disco con errores o una máquina compartida bastan para crear un rezagado (straggler).',
+body:()=>`<label class="tog"><input type="checkbox" id="rzC">Ejecución especulativa (tareas de respaldo)</label>
+<div class="panel body"><div class="gantt" id="rzG"></div><p class="big" id="rzT"></p></div>
+<div class="cards">
+<div class="card"><h3>Cómo funciona</h3><p>Cuando el trabajo está por terminar, el master lanza copias de las tareas que siguen en curso. Gana la primera que termine; la otra se cancela.</p></div>
+<div class="card"><h3>Cuánto ayuda</h3><p>En el paper original, un ordenamiento de 1 TB tardó 44 % más con las tareas de respaldo desactivadas.</p></div>
+<div class="card"><h3>En Hadoop</h3><p>Está activada por defecto para map y reduce (mapreduce.map.speculative y mapreduce.reduce.speculative). Cuesta algo de cómputo extra.</p></div></div>`,
+mount:r=>{const draw=()=>{const on=$('#rzC',r).checked,ax=32;const rows=[['Nodo 1','M1',0,10],['Nodo 2','M2',0,10],['Nodo 3','M3',0,10],['Nodo 4','M4 (disco lento)',0,30]];if(on)rows.push(['Nodo 1','M4 copia',10,10]);const end=on?20:30;
+$('#rzG',r).innerHTML=rows.map(x=>`<div class="gr"><span>${x[0]}</span><div class="gt"><i style="left:${x[2]/ax*100}%;width:${(x[1]==='M4 (disco lento)'&&on?10:x[3])/ax*100}%;--bc:var(${x[1].startsWith('M4')?(x[1].includes('copia')?'--ok':'--bad'):'--map'})">${x[1]}${x[1]==='M4 (disco lento)'&&on?' cancelada':''}</i><span class="mk" style="left:${end/ax*100}%"></span></div></div>`).join('');
+$('#rzT',r).textContent=on?'El trabajo termina en 20 minutos':'El trabajo termina en 30 minutos'};$('#rzC',r).onchange=draw;draw()}});
+
+/* Localidad */
+const NDS=[['N1',0],['N2',0],['N3',1],['N4',1],['N5',2],['N6',2]],REP=['N1','N3','N4'];
+const LV={n:['Local al nodo','--ok','El bloque está en el disco de este nodo: se lee sin usar la red. Es la primera opción del planificador.'],r:['Local al rack','--map','El bloque se lee de otro nodo del mismo rack, a través de su switch: red rápida y poco disputada.'],o:['Fuera del rack','--bad','Los datos cruzan el switch central entre racks, el enlace más disputado del clúster. Es la última opción.']};
+S.push({t:'map',kick:'Teoría · localidad de datos',title:'Llevar el cómputo adonde están los datos',wide:true,lede:'HDFS guarda 3 réplicas del bloque B7. Elijan en qué nodo correr la tarea map de ese bloque y vean cuánto viaja el dato.',
+body:()=>`<div class="racks">${[0,1,2].map(k=>`<div class="rack"><h3>Rack ${k+1}</h3>${NDS.filter(n=>n[1]===k).map(n=>`<button class="node" data-n="${n[0]}">${n[0]}${REP.includes(n[0])?'<span class="blk">B7</span>':''}</button>`).join('')}</div>`).join('')}</div>
+<div class="panel body" id="lcD"></div>
+<div class="cards">
+<div class="card"><h3>Dónde pone HDFS las réplicas</h3><p>Política por defecto: la primera en el nodo que escribe, la segunda en un nodo de otro rack y la tercera en otro nodo de ese mismo rack. Así sobrevive a la caída de un rack entero.</p></div>
+<div class="card"><h3>Qué intenta el planificador</h3><p>Primero un nodo con el bloque; si está ocupado, uno del mismo rack; solo al final, cualquier nodo. Por eso el mismo trabajo puede tardar distinto según la carga del clúster.</p></div></div>`,
+mount:r=>{const pick=id=>{const rk=NDS.find(n=>n[0]===id)[1];const lv=REP.includes(id)?'n':NDS.some(n=>n[1]===rk&&REP.includes(n[0]))?'r':'o';const L=LV[lv];
+$$('.node',r).forEach(b=>{b.classList.toggle('on',b.dataset.n===id);b.style.setProperty('--lv',`var(${L[1]})`)});const d=$('#lcD',r);d.style.setProperty('--lv',`var(${L[1]})`);d.innerHTML=`<p class="lvl">${id}: ${L[0]}</p><p>${L[2]}</p>`};
+$$('.node',r).forEach(b=>b.onclick=()=>pick(b.dataset.n));pick('N2')}});
+
+/* 12 · Ecosistema */
+const ECO=[
+{n:'El paper de Google',y:'2004',d:'Jeffrey Dean y Sanjay Ghemawat publican "MapReduce: Simplified Data Processing on Large Clusters" (OSDI 2004). Google lo usaba, entre otras cosas, para construir el índice de su buscador.',p:'La idea: que el programador escriba map y reduce, y el sistema se encargue de repartir, mover datos y recuperarse de fallos.'},
+{n:'Hadoop',y:'2006',d:'Implementación libre en Java, creada por Doug Cutting y Mike Cafarella a partir de los papers de Google. Es proyecto de Apache y Yahoo lo usó a gran escala.',p:'Hadoop = HDFS (almacenar) + YARN (repartir recursos) + MapReduce (procesar).'},
+{n:'HDFS',y:'almacenamiento',d:'Sistema de archivos distribuido. Corta cada archivo en bloques (128 MB por defecto) y guarda 3 copias de cada bloque en nodos distintos.',p:'Por eso el map puede correr donde ya está el dato: se mueve el código, no los datos.'},
+{n:'YARN',y:'recursos',d:'Gestor de recursos que aparece con Hadoop 2: decide cuánta CPU y memoria del clúster recibe cada trabajo.',p:'Permite que en el mismo clúster corran MapReduce, Spark y otros motores.'},
+{n:'Hadoop Streaming',y:'práctica',d:'Permite escribir el mapper y el reducer en cualquier lenguaje que lea de stdin y escriba en stdout, por ejemplo Python.',p:'Es lo que usaremos en las horas prácticas.'},
+{n:'Spark',y:'el sucesor',d:'Motor que nació en Berkeley en 2009. Mantiene los datos intermedios en memoria y encadena muchas etapas en un solo trabajo.',p:'Hoy es la opción habitual para procesamiento distribuido; las ideas de map, shuffle y reduce siguen dentro.'}];
+S.push({t:'map',kick:'Teoría · ecosistema',title:'De un paper de Google a Hadoop y Spark',wide:true,lede:'MapReduce es un modelo de programación. Hadoop es la implementación libre más conocida.',
+body:()=>`<div class="cards">${ECO.map(e=>`<div class="card xc"><span class="tg">${e.y}</span><h3>${e.n}</h3></div>`).join('')}</div>${hint('Toca cada pieza')}<div class="panel" id="ecD"></div>`,
+mount:r=>explore(r,'.xc',$('#ecD',r),(i,p)=>{const e=ECO[i];p.style.setProperty('--tp','var(--map)');p.innerHTML=det(e.n,[['Qué es',e.d],['Para recordar',e.p]])})});
+
+/* 13 · Pausa */
+S.push({t:'shu',kick:'Pausa',title:'Cinco minutos de pausa',lede:'Al volver: el mismo conteo de palabras, ahora en Python.',body:()=>`<div><button class="btn" data-timer="300">${ic('i-c')}Iniciar 5 minutos</button></div>`});
+
+/* 14 · Demo */
+S.push({t:'shu',kick:'Demo en vivo · 20 min',title:'De la idea al código en tres pasos',wide:true,lede:'Escriban el código en vivo y ejecútenlo celda por celda. El paso 3 se corre como script.',
+body:()=>`<div class="tabs" id="cT">${CODE.map((c,i)=>`<button data-i="${i}">${c.t}</button>`).join('')}</div><div id="cB"></div>`,
+mount:r=>{const show=i=>{$$('#cT button',r).forEach((b,j)=>b.classList.toggle('on',i===j));const c=CODE[i];
+$('#cB',r).innerHTML=`<div class="body"><div class="code"><button class="cp" id="cCp">Copiar</button><pre><code>${hlpy(c.c)}</code></pre></div><div><p class="src" style="margin-bottom:6px">Salida esperada</p><div class="out">${esc(c.o)}</div></div>${call(c.n)}</div>`;
+$('#cCp',r).onclick=async e=>{try{await navigator.clipboard.writeText(c.c);e.target.textContent='Copiado'}catch(x){e.target.textContent='No se pudo copiar'}}};
+$$('#cT button',r).forEach(b=>b.onclick=()=>show(+b.dataset.i));show(0)}});
+
+/* 15 · Predicción */
+S.push({t:'shu',kick:'Demo en vivo · antes de ejecutar',title:'Predigan antes de correr el paso 3',wide:true,lede:'Que cada estudiante vote antes de ver los tiempos. Luego se ejecuta y se revela la explicación.',
+body:()=>`<div class="pl">${[
+{q:'Con un archivo de 10 líneas, la versión con 4 procesos será más rápida.',a:'no',n:'Falso. Crear procesos y enviarles los datos cuesta más que contar 10 líneas. Paralelizar solo conviene cuando hay mucho trabajo por repartir.'},
+{q:'Con varios cientos de MB de texto, la versión con 4 procesos será más rápida.',a:'yes',n:'Verdadero en general: ahora el trabajo de contar pesa más que el costo de coordinar.'},
+{q:'Con 4 procesos, el tiempo baja exactamente a la cuarta parte.',a:'no',n:'Falso. Siempre hay una parte que no se reparte: leer el archivo, juntar los resultados, crear los procesos. Es la ley de Amdahl, y en un clúster se suma el costo de la red en el shuffle.'}].map(x=>`<div class="pr" data-a="${x.a}"><span class="q">${x.q}</span><span class="row"><button class="pb" data-g="yes">Verdadero</button><button class="pb" data-g="no">Falso</button></span><span class="note">${x.n}</span></div>`).join('')}<p class="src psc">0 de 3 acertadas</p></div>`,mount:predict});
+
+/* Patrones de diseño */
+const PAT=[
+{n:'Resumen numérico',c:'Resumir',m:'(grupo, valor)',r:'Suma, cuenta, mínimo, máximo o promedio por grupo.',cb:'Sí (para promedio, emitir suma y conteo).',e:'Ventas totales por mes; temperatura máxima por año.'},
+{n:'Índice invertido',c:'Resumir',m:'(palabra, id_documento)',r:'Lista de documentos donde aparece cada palabra.',cb:'Opcional, para quitar duplicados.',e:'El índice de un buscador.'},
+{n:'Filtrado',c:'Filtrar',m:'El registro completo, solo si cumple la condición.',r:'No hay: trabajo solo map (0 reducers).',cb:'No aplica.',e:'Reseñas con calificación 1; logs con error 500.'},
+{n:'Top-N',c:'Filtrar',m:'Cada mapper guarda en memoria sus N mejores y los emite en cleanup() con una clave única.',r:'Un solo reducer recibe M × N candidatos y elige los N globales.',cb:'No hace falta: el map ya reduce los datos.',e:'Los 10 productos más vendidos.'},
+{n:'Valores distintos',c:'Filtrar',m:'(valor, nada)',r:'Emite cada clave una sola vez.',cb:'Sí.',e:'Lista de usuarios únicos.'},
+{n:'Join del lado reduce',c:'Unir',m:'(clave de unión, registro etiquetado con su tabla)',r:'Separa por etiqueta y combina los registros de ambas tablas.',cb:'No.',e:'Clientes con sus pedidos. Funciona con tablas de cualquier tamaño, pero mueve todo por la red.'},
+{n:'Join replicado (lado map)',c:'Unir',m:'Cada mapper carga la tabla pequeña en memoria (caché distribuida) y une mientras lee la grande.',r:'No hay: solo map.',cb:'No aplica.',e:'Pedidos con un catálogo de 500 productos. Sin shuffle, mucho más rápido, pero una tabla debe caber en memoria.'},
+{n:'Ordenamiento total',c:'Organizar',m:'(clave de orden, registro)',r:'Emite en orden; con TotalOrderPartitioner, cada reducer recibe un rango.',cb:'No.',e:'Ordenar 1 TB de registros por fecha.'},
+{n:'Encadenar trabajos',c:'Componer',m:'La salida del trabajo 1 es la entrada del trabajo 2.',r:'Cada trabajo resuelve una parte.',cb:'Según cada trabajo.',e:'Contar palabras y luego ordenarlas por frecuencia: son dos trabajos.'}];
+S.push({t:'red',kick:'Diseñar · patrones',title:'Patrones de diseño: problemas que se repiten',wide:true,lede:'Casi todo problema en MapReduce es una variante de unos pocos patrones. Reconocer el patrón es decidir qué clave emitir.',
+body:()=>`<div class="cards">${PAT.map(x=>`<div class="card xc"><span class="tg">${x.c}</span><h3>${x.n}</h3></div>`).join('')}</div>${hint('Toca cada patrón')}<div class="panel" id="ptD"></div>
+<p class="src">Clasificación basada en Miner y Shook (2012), MapReduce Design Patterns, O'Reilly.</p>`,
+mount:r=>explore(r,'.xc',$('#ptD',r),(i,p)=>{const x=PAT[i];p.style.setProperty('--tp','var(--red)');p.innerHTML=det(x.n,[['Map emite',x.m],['Reduce',x.r],['Combiner',x.cb],['Ejemplo',x.e]])})});
+
+/* Join resuelto */
+const CLI=[['c1','Ana'],['c2','Luis'],['c3','Sofía']],PED=[['p1','c1','25.00'],['p2','c3','12.50'],['p3','c1','8.00'],['p4','c4','15.00']];
+S.push({t:'red',kick:'Diseñar · ejemplo resuelto',title:'Un join del lado reduce, paso a paso',wide:true,lede:'Queremos cada pedido con el nombre de su cliente. Las dos tablas son grandes, así que ambas pasan por el map con una etiqueta que dice de dónde vienen.',
+body:()=>`<div class="cards"><div class="tbl" style="--c:2"><div><span>id_cliente</span><span>nombre</span></div>${CLI.map(c=>`<div><span>${c[0]}</span><span>${c[1]}</span></div>`).join('')}</div>
+<div class="tbl" style="--c:3"><div><span>id_pedido</span><span>id_cliente</span><span>total</span></div>${PED.map(c=>`<div><span>${c[0]}</span><span>${c[1]}</span><span>${c[2]}</span></div>`).join('')}</div></div>
+<div class="row"><button class="btn" id="jN">Siguiente fase ${ic('i-r')}</button><button class="btn gh" id="jZ">Reiniciar</button></div>
+<div class="lanes j3" id="jL"></div>
+${disc('Para discutir','¿Qué tendría que cambiar en el reduce para que también aparezca Luis, que no tiene pedidos? ¿Y qué hacemos con el pedido p4?',120)}`,
+mount:r=>{let st=0;const keys=['c1','c2','c3','c4'];const grp=k=>CLI.filter(c=>c[0]===k).map(c=>'C|'+c[1]).concat(PED.filter(p=>p[1]===k).map(p=>`P|${p[0]}|${p[2]}`));
+const lane=(i,h,c,inner)=>`<div class="lane${i>st?' off':''}" style="--lc:var(${c})"><h3>${h}</h3>${i<=st?inner:'<p class="src">Pendiente</p>'}</div>`;
+const draw=()=>{$('#jL',r).innerHTML=
+lane(1,'Map: emite (id_cliente, registro etiquetado)','--map',`<div class="bx"><small>Desde clientes</small><div class="ks">${CLI.map(c=>`<span class="kv r2">${c[0]}<b>C|${c[1]}</b></span>`).join('')}</div></div><div class="bx"><small>Desde pedidos</small><div class="ks">${PED.map(p=>`<span class="kv r1">${p[1]}<b>P|${p[0]}|${p[2]}</b></span>`).join('')}</div></div>`)+
+lane(2,'Shuffle: todo lo de un cliente junto','--shu',`<div class="bx"><div class="gl">${keys.map(k=>`<div><span class="kv r0">${k}</span><code>[${grp(k).join(', ')}]</code></div>`).join('')}</div></div>`)+
+lane(3,'Reduce: cruza C con cada P','--red',`<div class="bx"><div class="gl">${keys.map(k=>{const g=grp(k),cs=g.filter(x=>x[0]==='C'),ps=g.filter(x=>x[0]==='P');const out=[];cs.forEach(c=>ps.forEach(p=>{const q=p.split('|');out.push(`(${q[1]}, ${c.slice(2)}, ${q[2]})`)}));return `<div><span class="kv r0">${k}</span><code>${out.length?out.join(' '):(cs.length?'sin pedidos: no emite nada':'sin cliente: no emite nada')}</code></div>`}).join('')}</div></div>`);
+$('#jN',r).disabled=st>=3};$('#jN',r).onclick=()=>{if(st<3){st++;draw()}};$('#jZ',r).onclick=()=>{st=0;draw()};st=0;draw()}});
+
+/* 16 · Diseñar */
+const PB=[
+{h:'Temperatura máxima por año',d:'estacion, fecha, temp<br>"UIO", "2024-03-02", 21.4',m:'(año, temperatura)',r:'El máximo de la lista.',c:'Sí: el mismo reducer, porque el máximo de máximos es el máximo.'},
+{h:'Índice invertido',d:'id_doc, texto<br>"d3", "el café de la esquina"',m:'(palabra, id_doc) por cada palabra del documento',r:'La lista de documentos sin duplicados y ordenada.',c:'Opcional: quitar duplicados dentro de cada mapper.'},
+{h:'Calificación promedio por producto',d:'id_producto, calificación<br>"termo_x", 5',m:'(producto, (calificación, 1))',r:'Sumar las calificaciones y los conteos; dividir al final.',c:'Sí, si suma pares (suma, conteo). No, si calcula promedios.'},
+{h:'Reto extra: usuarios únicos por país',d:'usuario, país, fecha<br>"u81", "EC", "2026-11-30"',m:'(país, usuario)',r:'Contar cuántos usuarios distintos hay en la lista.',c:'Puede emitir el conjunto de usuarios de cada mapper, no un conteo: dos mappers pueden ver al mismo usuario.'}];
+S.push({t:'red',kick:'Diseñar en parejas · 15 min',title:'Piensen en MapReduce',wide:true,lede:'En papel y sin código: para cada problema, ¿qué par emite el map, qué hace el reduce y se puede usar un combiner?',
+body:()=>`<div class="cards">${PB.map((p,i)=>`<div class="card prob"><span class="tg">Problema ${i+1}</span><h3>${p.h}</h3><div class="data">${p.d}</div><button class="btn gh" data-s="${i}">Ver solución</button><div class="sol"><div><b class="m">Map</b><span>${p.m}</span></div><div><b class="r">Reduce</b><span>${p.r}</span></div><div><b class="cb">Combiner</b><span>${p.c}</span></div></div></div>`).join('')}</div>
+<div><button class="btn" data-timer="900">${ic('i-c')}Iniciar 15 minutos</button></div>`,
+mount:r=>$$('[data-s]',r).forEach(b=>b.onclick=()=>{const s=b.nextElementSibling;s.classList.toggle('on');b.textContent=s.classList.contains('on')?'Ocultar solución':'Ver solución'})});
+
+/* 17 · Trampa del promedio */
+S.push({t:'red',kick:'Diseñar · la trampa',title:'Un promedio de promedios no es el promedio',wide:true,lede:'Dos mappers reciben calificaciones del mismo producto. Cambien los números y comparen las tres formas de combinar.',
+body:()=>`<div class="row"><label class="f simc">Mapper 1<input class="inp" id="v1" value="5, 5, 5, 5"></label><label class="f simc">Mapper 2<input class="inp" id="v2" value="1"></label></div>
+<div class="avg"><div class="rb bad"><small>Combiner con promedios</small><b id="a1"></b><span id="a1s"></span></div><div class="rb good"><small>Promedio real</small><b id="a2"></b><span id="a2s"></span></div><div class="rb good"><small>Combiner con (suma, conteo)</small><b id="a3"></b><span id="a3s"></span></div></div>
+${call('Regla de diseño: si la operación final no es asociativa, emitan los ingredientes que sí lo son (suma y conteo) y hagan la división solo al final del reduce.')}`,
+mount:r=>{const p=s=>(s.match(/-?\d+([.,]\d+)?/g)||[]).map(x=>+x.replace(',','.'));const f=x=>isFinite(x)?x.toFixed(2).replace('.',','):'—';
+const up=()=>{const a=p($('#v1',r).value),b=p($('#v2',r).value);const s=x=>x.reduce((m,n)=>m+n,0);const av=x=>x.length?s(x)/x.length:NaN;
+const pa=[a,b].filter(x=>x.length).map(av);$('#a1',r).textContent=f(pa.reduce((m,n)=>m+n,0)/pa.length);$('#a1s',r).textContent=`(${pa.map(f).join(' + ')}) ÷ ${pa.length}`;
+const all=a.concat(b);$('#a2',r).textContent=f(av(all));$('#a2s',r).textContent=`${f(s(all))} ÷ ${all.length} calificaciones`;
+$('#a3',r).textContent=f((s(a)+s(b))/(a.length+b.length));$('#a3s',r).textContent=`(${f(s(a))}, ${a.length}) + (${f(s(b))}, ${b.length}) → ${f(s(a)+s(b))} ÷ ${a.length+b.length}`};
+$('#v1',r).oninput=up;$('#v2',r).oninput=up;up()}});
+
+/* 18 · Límites */
+S.push({t:'ink',kick:'Cierre',title:'Por qué MapReduce cedió el paso a Spark',wide:true,lede:'Cada trabajo MapReduce escribe su resultado en disco. Los algoritmos que repiten pasos (k-means, PageRank, entrenamiento de modelos) encadenan decenas de trabajos.',
+body:()=>`<div class="panel body"><div><p style="font-weight:800;margin-bottom:8px">MapReduce · 3 iteraciones</p><div class="lane2" style="--jc:var(--red)"><span class="j">Trabajo 1</span><span class="a">&rarr;</span><span class="io">escribe en disco</span><span class="a">&rarr;</span><span class="j">Trabajo 2</span><span class="a">&rarr;</span><span class="io">escribe en disco</span><span class="a">&rarr;</span><span class="j">Trabajo 3</span></div></div>
+<div><p style="font-weight:800;margin-bottom:8px">Spark · 3 iteraciones</p><div class="lane2" style="--jc:var(--map)"><span class="j">Etapa 1</span><span class="a">&rarr;</span><span class="io">en memoria</span><span class="a">&rarr;</span><span class="j">Etapa 2</span><span class="a">&rarr;</span><span class="io">en memoria</span><span class="a">&rarr;</span><span class="j">Etapa 3</span></div></div></div>
+<div class="cards"><div class="card"><h3>MapReduce sigue sirviendo</h3><p>Para procesos por lotes muy grandes de una sola pasada, y como modelo mental: map, shuffle y reduce están dentro de Spark.</p></div>
+<div class="card"><h3>Spark lo supera</h3><p>En trabajos iterativos e interactivos, porque evita leer y escribir en disco entre etapas.</p></div>
+<div class="card"><h3>Lo que se mantiene</h3><p>Pensar en pares clave-valor, en qué se mueve por la red y en cómo repartir la carga.</p></div></div>`});
+
+/* 19 · Ticket */
+const TQ=[
+{q:'¿Quién decide a qué reducer va cada clave?',o:['El mapper, que escribe el número de reducer','El partitioner, por ejemplo hash(clave) mod R','El reducer, que pide las claves que quiere'],a:1,e:'El partitioner. Así la misma clave siempre llega al mismo reducer, venga del mapper que venga.'},
+{q:'Un combiner calcula promedios locales y el reducer promedia esos promedios. El resultado...',o:['Es igual al promedio real','Puede ser incorrecto','Solo falla si hay un único reducer'],a:1,e:'Puede ser incorrecto cuando los mappers tienen distinta cantidad de datos. Se emiten (suma, conteo).'},
+{q:'Un nodo cae después de terminar sus tareas map. ¿Qué pasa con ellas?',o:['Nada: su salida ya está en HDFS','Se vuelven a ejecutar en otro nodo','Se reinicia el trabajo completo'],a:1,e:'Se repiten: la salida del map estaba en el disco local del nodo caído.'}];
+S.push({t:'ink',kick:'Cierre · ticket de salida',title:'Tres preguntas antes de salir',wide:true,lede:'Respondan en silencio en una hoja; luego se revisan juntos aquí.',
+body:()=>`<div class="cards">${TQ.map((t,i)=>`<div class="card"><span class="tg">Pregunta ${i+1}</span><h3>${t.q}</h3><div class="mc" data-q="${i}">${t.o.map((o,j)=>`<button class="pb" data-j="${j}">${o}</button>`).join('')}</div><p class="note" style="display:none"></p></div>`).join('')}</div>
+<div><button class="btn" data-timer="300">${ic('i-c')}Iniciar 5 minutos</button></div>`,
+mount:r=>$$('.mc',r).forEach(m=>{const t=TQ[+m.dataset.q];$$('.pb',m).forEach(b=>b.onclick=()=>{if(m.dataset.done)return;m.dataset.done=1;$$('.pb',m).forEach(x=>x.disabled=true);const j=+b.dataset.j;b.classList.add(j===t.a?'ok':'no');$(`[data-j="${t.a}"]`,m).classList.add('ok');const n=m.nextElementSibling;n.textContent=t.e;n.style.display='block'})})});
+
+/* 20 · Próximas 3 horas */
+S.push({t:'ink',kick:'Cierre · lo que viene',title:'En las 3 horas prácticas, el mismo problema en tres herramientas',wide:true,lede:'Propuesta de práctica: el conteo de palabras y uno de los problemas de diseño, implementados de menos a más realista.',
+body:()=>`<div class="cards">
+<div class="card" style="--tp:var(--map)"><span class="tg">Hora 1</span><h3>mrjob en local</h3><p>Librería de Python para escribir un trabajo MapReduce como una clase con mapper, combiner y reducer, y ejecutarlo sin clúster.</p></div>
+<div class="card" style="--tp:var(--shu)"><span class="tg">Hora 2</span><h3>Hadoop Streaming</h3><p>Los mismos mapper.py y reducer.py leyendo stdin, ejecutados en un Hadoop de un solo nodo dentro de Docker.</p></div>
+<div class="card" style="--tp:var(--red)"><span class="tg">Hora 3</span><h3>PySpark</h3><p>El mismo problema con flatMap, map y reduceByKey. Comparar líneas de código y tiempos.</p></div></div>
+<div class="stmt" style="--tp:var(--ink)">Idea para llevarse: <strong>map transforma, shuffle agrupa por clave y reduce combina.</strong> El resto es decidir qué clave emitir.</div>`});
+
+/* ---------- motor del deck ---------- */
+let RM=false;try{RM=matchMedia('(prefers-reduced-motion: reduce)').matches}catch(e){}
+const T=S.length;let cur=0;
+const slideEl=$('#slide'),stage=$('#stage');
+function render(i){const s=S[i];cur=i;const tp=`var(${TP[s.t]||'--ink'})`;slideEl.style.setProperty('--tp',tp);slideEl.className='slide'+(s.wide?' wide':'');
+const b=typeof s.body==='function'?s.body():(s.body||'');
+slideEl.innerHTML=s.cover?`<div class="inner">${b}</div>`:`<div class="inner"><div class="kick"><i></i>${s.kick}</div><h1 class="t">${s.title}</h1>${s.lede?`<p class="lede">${s.lede}</p>`:''}<div class="body">${b}</div></div>`;
+$$('.inner>*',slideEl).forEach((e,k)=>e.style.setProperty('--i',k));
+$$('[data-timer]',slideEl).forEach(x=>x.addEventListener('click',()=>{Tm.set(+x.dataset.timer);Tm.start();tOpen(true)}));
+if(s.mount)s.mount(slideEl);stage.scrollTop=0;chrome()}
+function go(i){i=Math.max(0,Math.min(T-1,i));render(i);try{history.replaceState(null,'','#d'+(i+1))}catch(e){}}
+const track=$('#track');
+track.innerHTML=SECS.map((s,i)=>`<button class="sn" data-k="${i}" style="--sc:var(${TP[s.t]})" aria-label="Ir a ${s.l}"><i></i><span>${s.l}</span></button>`).join('');
+$$('.sn',track).forEach(b=>b.onclick=()=>go(SECS[+b.dataset.k].r[0]));
+function chrome(){const k=secOf(cur);$$('.sn',track).forEach((b,i)=>{b.classList.toggle('act',i===k);b.classList.toggle('done',i<k)});$('#cnt').textContent=String(cur+1).padStart(2,'0')+' / '+T;$('#bPrev').disabled=cur===0;$('#bNext').disabled=cur===T-1;if(!$('#ov').hidden)ovBuild()}
+$('#bPrev').onclick=()=>go(cur-1);$('#bNext').onclick=()=>go(cur+1);
+function ovBuild(){$('#ovg').innerHTML=S.map((s,i)=>{const sc=SECS[secOf(i)];return `<button class="ovc${i===cur?' cur':''}" data-i="${i}" style="--sc:var(${TP[sc.t]})"><small>${String(i+1).padStart(2,'0')} · ${sc.l}</small><span>${s.title}</span></button>`}).join('');$$('.ovc').forEach(c=>c.onclick=()=>{go(+c.dataset.i);ov(false)})}
+function ov(show){$('#ov').hidden=!show;$('#bOv').setAttribute('aria-pressed',show);if(show)ovBuild()}
+$('#bOv').onclick=()=>ov($('#ov').hidden);$('#bOvX').onclick=()=>ov(false);
+$('#bFs').onclick=()=>{try{if(!document.fullscreenElement){const p=document.documentElement.requestFullscreen();if(p&&p.catch)p.catch(()=>{})}else document.exitFullscreen()}catch(e){}};
+const Tm=(()=>{let tot=300,rem=300,run=false,id=null;const f=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
+const draw=()=>{$('#tpd').textContent=f(rem);$('#tMini').textContent=f(rem);$('#tpd').classList.toggle('low',rem<=30&&rem>0);$('#tStart').textContent=run?'Pausar':'Iniciar'};
+const stop=()=>{run=false;if(id){clearInterval(id);id=null}};
+return{set(s){stop();tot=rem=s;draw()},start(){if(run||rem<=0)return;run=true;id=setInterval(()=>{rem--;if(rem<=0){rem=0;stop()}draw()},1000);draw()},toggle(){run?(stop(),draw()):this.start()},reset(){stop();rem=tot;draw()},draw}})();
+Tm.draw();
+function tOpen(show){$('#tp').hidden=!show;$('#bTimer').setAttribute('aria-pressed',show)}
+$('#bTimer').onclick=()=>tOpen($('#tp').hidden);$('#tStart').onclick=()=>Tm.toggle();$('#tReset').onclick=()=>Tm.reset();
+$$('#tp [data-min]').forEach(b=>b.onclick=()=>Tm.set(+b.dataset.min*60));
+addEventListener('keydown',e=>{const tg=(document.activeElement||{}).tagName||'';if(['INPUT','TEXTAREA','SELECT'].includes(tg))return;
+if(e.key==='ArrowRight'||e.key==='PageDown'){e.preventDefault();go(cur+1)}else if(e.key==='ArrowLeft'||e.key==='PageUp'){e.preventDefault();go(cur-1)}
+else if(e.key==='Home')go(0);else if(e.key==='End')go(T-1);else if(e.key==='o'||e.key==='O')ov($('#ov').hidden);else if(e.key==='f'||e.key==='F')$('#bFs').click();else if(e.key==='t'||e.key==='T')tOpen($('#tp').hidden);else if(e.key==='Escape'){ov(false);tOpen(false)}});
+let tx=null;stage.addEventListener('touchstart',e=>{tx=e.changedTouches[0].clientX},{passive:true});
+stage.addEventListener('touchend',e=>{if(tx===null)return;const dx=e.changedTouches[0].clientX-tx;if(Math.abs(dx)>70&&!e.target.closest('input,textarea,select,.code,.lanes'))dx<0?go(cur+1):go(cur-1);tx=null},{passive:true});
+const m=/^#d(\d+)$/.exec(location.hash||'');render(m?Math.max(0,Math.min(T-1,+m[1]-1)):0);
+}
+</script>
+</body>
+</html>
